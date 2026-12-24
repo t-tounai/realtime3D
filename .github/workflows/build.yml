@@ -1,0 +1,71 @@
+name: Build APK
+
+on:
+  push:
+    branches: [master, work]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+      - uses: actions/cache@v4
+        id: models
+        with:
+          path: app/src/main/assets
+          key: models-${{ hashFiles('tools/prepare_models.py') }}
+      - name: AIモデルの準備
+        if: steps.models.outputs.cache-hit != 'true'
+        run: |
+          pip install -q numpy onnx onnxruntime
+          python tools/prepare_models.py
+      - run: gradle assembleDebug
+      - run: |
+          cp app/build/outputs/apk/debug/app-debug.apk realtime3D.apk
+          ls -l realtime3D.apk && unzip -l realtime3D.apk | grep -E 'lib/|onnx'
+
+      # master以外では、エミュレーターで動かして画面を shots ブランチに残す
+      - name: エミュレーター用ビルド
+        if: github.ref != 'refs/heads/master'
+        run: |
+          gradle assembleDebug -Pemulator
+          pip install -q scikit-image pooch pillow
+          python tools/test_photos.py
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        if: github.ref != 'refs/heads/master'
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back virtualscene
+          script: bash tools/emulator_test.sh
+      - name: 画面を保存
+        if: always() && github.ref != 'refs/heads/master'
+        run: |
+          mkdir -p shots && cd shots && git init -q -b shots && git add -A
+          git -c user.name=ci -c user.email=ci@example.com commit -qm "$GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/$GITHUB_REPOSITORY" shots
+
+      - name: Release APK
+        if: github.ref == 'refs/heads/master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_RUN_NUMBER" realtime3D.apk \
+            --target "$GITHUB_SHA" --title "build $GITHUB_RUN_NUMBER" --notes "realtime3D APK"
