@@ -4,12 +4,16 @@ P=com.ttounai.realtime3d
 mkdir -p shots
 adb install -r app/build/outputs/apk/debug/app-debug.apk || exit 1
 adb logcat -c
+adb shell settings put secure immersive_mode_confirmations confirmed
 shot() { adb exec-out screencap -p > shots/$1.png; }
+# 映像が常に動いていて画面部品を探せないため、pixel_6での座標を直接押す
 tap() {
-  adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
-  xy=$(adb shell cat /sdcard/u.xml | grep -o "text=\"$1[^\"]*\"[^>]*bounds=\"[^\"]*\"" | head -1 | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]"/\1 \2 \3 \4/' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}')
-  echo "tap $1 -> $xy"
-  [ -n "$xy" ] && adb shell input tap $xy; sleep 3
+  case $1 in
+    表示) xy="190 1976" ;;
+    色) xy="540 1976" ;;
+    視点) xy="190 2110" ;;
+  esac
+  adb shell input tap $xy; sleep 3
 }
 photo() {
   adb shell am force-stop $P
@@ -26,5 +30,6 @@ adb shell run-as $P rm files/test.jpg; adb shell am force-stop $P
 adb shell pm grant $P android.permission.CAMERA
 adb shell am start -n $P/.MainActivity; sleep 25; shot 10_emucamera
 adb shell settings put system accelerometer_rotation 0; adb shell settings put system user_rotation 1; sleep 8; shot 11_landscape
+adb shell input tap 1000 300; sleep 3; shot 12_landscape_full
 adb logcat -d | grep -E "realtime3D|AndroidRuntime|FATAL|onnxruntime|CameraX" | tail -150 > shots/log.txt
 exit 0

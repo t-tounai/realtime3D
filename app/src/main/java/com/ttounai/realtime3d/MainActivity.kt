@@ -265,6 +265,10 @@ class MainActivity : ComponentActivity() {
         info.maxWidth = dp(230)
 
         panel = buildPanel()
+        panel.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            renderer.bottomSpace = bottom - top
+            glView.requestRender()
+        }
 
         val root = FrameLayout(this)
         root.setBackgroundColor(Color.BLACK)
@@ -307,7 +311,7 @@ class MainActivity : ComponentActivity() {
             val toFront = viewButton.text == "視点: 斜め"
             renderer.yaw = if (toFront) 0f else WireRenderer.OBLIQUE_YAW
             renderer.pitch = if (toFront) 0f else WireRenderer.OBLIQUE_PITCH
-            renderer.zoom = 1f
+            renderer.zoom = if (toFront) 1f else WireRenderer.OBLIQUE_ZOOM
             viewButton.text = if (toFront) "視点: 正面" else "視点: 斜め"
             glView.requestRender()
         }
@@ -421,7 +425,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 MotionEvent.ACTION_UP -> if (!multi && moved <= dp(10)) {
-                    panel.visibility = if (panel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+                    val hide = panel.visibility == View.VISIBLE
+                    panel.visibility = if (hide) View.GONE else View.VISIBLE
+                    renderer.bottomSpace = if (hide) 0 else panel.height
+                    glView.requestRender()
                 }
             }
             true

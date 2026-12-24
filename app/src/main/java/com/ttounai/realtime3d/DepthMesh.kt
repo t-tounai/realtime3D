@@ -31,6 +31,7 @@ class DepthMesh {
     var centerZ = 2f
         private set
 
+    private var raw = FloatArray(0)
     private var near = FloatArray(0)
     private var position = FloatArray(0)
     private var cutRight = BooleanArray(0)
@@ -45,6 +46,7 @@ class DepthMesh {
         if (w != width || h != height) {
             width = w
             height = h
+            raw = FloatArray(w * h)
             near = FloatArray(w * h)
             position = FloatArray(w * h * 3)
             cutRight = BooleanArray(w * h)
@@ -59,13 +61,13 @@ class DepthMesh {
     private fun placePoints(map: FloatArray, depthRange: Float) {
         val longSide = maxOf(width, height).toFloat()
         val farthest = 1f / depthRange
+        // near は距離の逆数。平らな面では画面上でまっすぐ変化する
+        for (i in raw.indices) raw[i] = map[i] * (1f - farthest) + farthest
+        sharpenEdges(depthRange)
         for (y in 0 until height) {
             for (x in 0 until width) {
                 val i = y * width + x
-                // near は距離の逆数。平らな面では画面上でまっすぐ変化する
-                val n = map[i] * (1f - farthest) + farthest
-                val z = 1f / n
-                near[i] = n
+                val z = 1f / near[i]
                 position[i * 3] = (x + 0.5f - width / 2f) / longSide / FOCAL * z
                 position[i * 3 + 1] = -(y + 0.5f - height / 2f) / longSide / FOCAL * z
                 position[i * 3 + 2] = -z
@@ -80,6 +82,33 @@ class DepthMesh {
             }
         }
         centerZ += (count / sum - centerZ) * 0.15f
+    }
+
+    /**
+     * 物の縁では奥行きが数点かけて変わり、トゲのように伸びて見える。
+     * 縁の途中にある点を、手前か奥の近いほうへ寄せる。
+     */
+    private fun sharpenEdges(depthRange: Float) {
+        val limit = (1f + 0.03f * depthRange) * (1f + 0.03f * depthRange)
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val i = y * width + x
+                var small = raw[i]
+                var large = raw[i]
+                for (ny in maxOf(y - 2, 0)..minOf(y + 2, height - 1)) {
+                    for (nx in maxOf(x - 2, 0)..minOf(x + 2, width - 1)) {
+                        val value = raw[ny * width + nx]
+                        if (value < small) small = value
+                        if (value > large) large = value
+                    }
+                }
+                if (large / small < limit) {
+                    near[i] = raw[i]
+                } else {
+                    near[i] = if (large - raw[i] < raw[i] - small) large else small
+                }
+            }
+        }
     }
 
     /** 手前の物と奥の背景の境目を探し、つながないようにする。 */

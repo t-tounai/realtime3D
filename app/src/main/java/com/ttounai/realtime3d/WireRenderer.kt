@@ -15,13 +15,16 @@ class WireRenderer(private val density: Float) : GLSurfaceView.Renderer {
         const val OUTLINE_ONLY = 2
         const val OBLIQUE_YAW = 0.42f
         const val OBLIQUE_PITCH = 0.30f
+        const val OBLIQUE_ZOOM = 0.85f
     }
 
     @Volatile var style = SURFACE_AND_LINES
     @Volatile var cameraColor = false
     @Volatile var yaw = OBLIQUE_YAW
     @Volatile var pitch = OBLIQUE_PITCH
-    @Volatile var zoom = 1f
+    @Volatile var zoom = OBLIQUE_ZOOM
+    /** 操作ボタンに隠れる、画面下側の高さ(px) */
+    @Volatile var bottomSpace = 0
 
     private val lock = Any()
     private val mesh = DepthMesh()
@@ -83,12 +86,15 @@ class WireRenderer(private val density: Float) : GLSurfaceView.Renderer {
         GLES30.glClearColor(0.035f, 0.05f, 0.07f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
+        val bottom = bottomSpace.coerceIn(0, viewHeight * 2 / 3)
+        val drawHeight = viewHeight - bottom
+        GLES30.glViewport(0, bottom, viewWidth, drawHeight)
         val matrix: FloatArray
         val imageWidth: Int
         val imageHeight: Int
         synchronized(lock) {
             upload()
-            matrix = viewMatrix()
+            matrix = viewMatrix(viewWidth.toFloat() / drawHeight)
             imageWidth = mesh.width
             imageHeight = mesh.height
         }
@@ -123,12 +129,11 @@ class WireRenderer(private val density: Float) : GLSurfaceView.Renderer {
     }
 
     /** 正面のとき、カメラ映像と同じ見え方になる視点を基準に回す。 */
-    private fun viewMatrix(): FloatArray {
+    private fun viewMatrix(aspect: Float): FloatArray {
         if (mesh.width == 0) return FloatArray(16)
         val longSide = maxOf(mesh.width, mesh.height).toFloat()
         val halfW = mesh.width / longSide / 2f / DepthMesh.FOCAL
         val halfH = mesh.height / longSide / 2f / DepthMesh.FOCAL
-        val aspect = viewWidth.toFloat() / viewHeight
         // 映像全体が画面に収まる大きさにする
         val top = maxOf(halfH, halfW / aspect)
         val projection = FloatArray(16)
