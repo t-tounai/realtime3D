@@ -3,11 +3,11 @@ package com.ttounai.realtime3d
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.hardware.display.DisplayManager
 import android.opengl.GLSurfaceView
 import android.os.Bundle
@@ -17,7 +17,6 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
@@ -61,6 +60,9 @@ class MainActivity : ComponentActivity() {
     private var lastFrameTime = 0L
     private var fps = 0f
     private var analysis: ImageAnalysis? = null
+    private var cameraProvider: ProcessCameraProvider? = null
+    /** 記録の画面へカメラを譲っている間は true */
+    private var cameraLent = false
     private lateinit var engineButton: Button
 
     private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -80,7 +82,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        engine = DepthEngine(applicationContext)
+        engine = DepthEngine.shared(this)
         renderer = WireRenderer(resources.displayMetrics.density)
         window.setDecorFitsSystemWindows(false)
         buildScreen()
@@ -104,6 +106,11 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         glView.onResume()
+        if (cameraLent) {
+            cameraLent = false
+            lastFrameTime = 0L
+            startCamera()
+        }
     }
 
     override fun onPause() {
@@ -114,7 +121,6 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         finished = true
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
-        worker.execute { engine.close() }
         worker.shutdown()
         super.onDestroy()
     }
@@ -136,7 +142,7 @@ class MainActivity : ComponentActivity() {
         engineReady = false
         try {
             if (npu == null) {
-                engine.openAuto()
+                engine.openIfNeeded()
             } else if (npu) {
                 engine.openNpu()
             } else {
@@ -158,6 +164,7 @@ class MainActivity : ComponentActivity() {
         future.addListener({
             try {
                 val provider = future.get()
+                cameraProvider = provider
                 val resolution = ResolutionSelector.Builder()
                     .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
                     .setResolutionStrategy(
@@ -265,7 +272,7 @@ class MainActivity : ComponentActivity() {
         info = TextView(this)
         info.setTextColor(Color.WHITE)
         info.textSize = 14f
-        info.background = rounded(0xCC0A1018.toInt())
+        info.background = roundedShape(0xCC0A1018.toInt())
         info.setPadding(dp(10), dp(6), dp(10), dp(6))
         info.maxWidth = dp(230)
         info.setOnClickListener { copyReport() }
@@ -292,6 +299,20 @@ class MainActivity : ComponentActivity() {
         setContentView(root)
     }
 
+    /** 移動しながら記録して合成する画面へ。カメラは同時に使えないので、先に閉じる。 */
+    private fun openRecorder() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            askCamera.launch(Manifest.permission.CAMERA)
+            return
+        }
+        val provider = cameraProvider
+        if (provider != null) {
+            provider.unbindAll()
+            cameraLent = true
+        }
+        startActivity(Intent(this, RecordActivity::class.java))
+    }
+
     /** NPUを使えなかった理由の全文を、クリップボードへ入れる。 */
     private fun copyReport() {
         val report = engine.report
@@ -307,26 +328,26 @@ class MainActivity : ComponentActivity() {
         val spacingNames = arrayOf("細かい", "普通", "粗い")
         var spacingIndex = 1
 
-        val styleButton = button("表示: " + styleNames[0])
+        val styleButton = panelButton("表示: " + styleNames[0])
         styleButton.setOnClickListener {
             renderer.style = (renderer.style + 1) % 3
             styleButton.text = "表示: " + styleNames[renderer.style]
             glView.requestRender()
         }
-        val colorButton = button("色: 距離")
+        val colorButton = panelButton("色: 距離")
         colorButton.setOnClickListener {
             renderer.cameraColor = !renderer.cameraColor
             colorButton.text = if (renderer.cameraColor) "色: 映像" else "色: 距離"
             glView.requestRender()
         }
-        val spacingButton = button("線: " + spacingNames[1])
+        val spacingButton = panelButton("線: " + spacingNames[1])
         spacingButton.setOnClickListener {
             spacingIndex = (spacingIndex + 1) % 3
             spacing = spacings[spacingIndex]
             spacingButton.text = "線: " + spacingNames[spacingIndex]
             worker.execute { rebuildMesh() }
         }
-        val viewButton = button("視点: 斜め")
+        val viewButton = panelButton("視点: 斜め")
         viewButton.setOnClickListener {
             // 押すたびに、斜めと正面を切り替える(指で回した分も戻る)
             val toFront = viewButton.text == "視点: 斜め"
@@ -336,12 +357,12 @@ class MainActivity : ComponentActivity() {
             viewButton.text = if (toFront) "視点: 正面" else "視点: 斜め"
             glView.requestRender()
         }
-        val pauseButton = button("一時停止")
+        val pauseButton = panelButton("一時停止")
         pauseButton.setOnClickListener {
             paused = !paused
             pauseButton.text = if (paused) "再開" else "一時停止"
         }
-        engineButton = button("AI: 準備中")
+        engineButton = panelButton("AI: 準備中")
         engineButton.setOnClickListener {
             if (engineButton.text != "AI: 準備中") {
                 wantNpu = engineButton.text == "AI: 軽量"
@@ -354,37 +375,18 @@ class MainActivity : ComponentActivity() {
         box.orientation = LinearLayout.VERTICAL
         box.setBackgroundColor(0xB30A1018.toInt())
         box.setPadding(dp(6), dp(6), dp(6), dp(10))
-        box.addView(row(styleButton, colorButton, spacingButton))
-        box.addView(row(viewButton, pauseButton, engineButton))
+        box.addView(buttonRow(styleButton, colorButton, spacingButton))
+        box.addView(buttonRow(viewButton, pauseButton, engineButton))
+        val recordButton = panelButton("記録して合成(テスト版)")
+        recordButton.background = roundedShape(0xFF1769AA.toInt())
+        recordButton.setOnClickListener { openRecorder() }
+        box.addView(buttonRow(recordButton))
         box.addView(slider("安定", 70) { value -> stabilizer.strength = value / 100f })
         box.addView(slider("奥行き", 31) { value ->
             depthRange = 2f + 13f * value / 100f
             worker.execute { rebuildMesh() }
         })
         return box
-    }
-
-    private fun button(label: String): Button {
-        val view = Button(this)
-        view.text = label
-        view.isAllCaps = false
-        view.textSize = 14f
-        view.setTextColor(Color.WHITE)
-        view.background = rounded(0xFF1E3246.toInt())
-        view.minHeight = dp(46)
-        view.setPadding(dp(4), 0, dp(4), 0)
-        view.stateListAnimator = null
-        return view
-    }
-
-    private fun row(vararg views: View): View {
-        val line = LinearLayout(this)
-        for (view in views) {
-            val place = LinearLayout.LayoutParams(0, dp(46), 1f)
-            place.setMargins(dp(3), dp(3), dp(3), dp(3))
-            line.addView(view, place)
-        }
-        return line
     }
 
     private fun slider(label: String, start: Int, changed: (Int) -> Unit): View {
@@ -456,20 +458,4 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun hideSystemBars() {
-        val controller = window.insetsController
-        if (controller != null) {
-            controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsets.Type.systemBars())
-        }
-    }
-
-    private fun rounded(color: Int): GradientDrawable {
-        val shape = GradientDrawable()
-        shape.setColor(color)
-        shape.cornerRadius = dp(8).toFloat()
-        return shape
-    }
-
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }

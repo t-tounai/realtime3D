@@ -7,9 +7,17 @@
         android:label="realtime3D"
         android:icon="@drawable/icon"
         android:allowBackup="false"
+        android:largeHeap="true"
         android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <!-- NPU(AI専用回路)を使うためのシステムライブラリ -->
         <uses-native-library android:name="libcdsprpc.so" android:required="false" />
+        <!-- ARCoreがなくても、リアルタイム表示だけは使えるようにする -->
+        <meta-data android:name="com.google.ar.core" android:value="optional" />
+        <activity
+            android:name=".RecordActivity"
+            android:exported="false"
+            android:screenOrientation="fullUser"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

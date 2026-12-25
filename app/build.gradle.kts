@@ -46,6 +46,9 @@ dependencies {
         implementation("com.qualcomm.qti:onnxruntime-android-qnn:2.9.0")
         implementation("com.qualcomm.qti:qnn-runtime:2.53.0")
     }
+    // 移動しながらの記録で、位置と向きを知るために使う
+    implementation("com.google.ar:core:1.48.0")
+    testImplementation("junit:junit:4.13.2")
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.camera:camera-camera2:1.4.1")
     implementation("androidx.camera:camera-lifecycle:1.4.1")

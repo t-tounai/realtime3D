@@ -58,8 +58,8 @@ class WireRenderer(private val density: Float) : GLSurfaceView.Renderer {
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        program = createProgram(MESH_VERTEX, MESH_FRAGMENT)
-        pictureProgram = createProgram(PICTURE_VERTEX, PICTURE_FRAGMENT)
+        program = createGlProgram(MESH_VERTEX, MESH_FRAGMENT)
+        pictureProgram = createGlProgram(PICTURE_VERTEX, PICTURE_FRAGMENT)
         GLES30.glGenBuffers(3, buffers, 0)
         GLES30.glGenTextures(1, texture, 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
@@ -203,21 +203,6 @@ class WireRenderer(private val density: Float) : GLSurfaceView.Renderer {
     private fun attribute(index: Int, size: Int, offset: Int) {
         GLES30.glEnableVertexAttribArray(index)
         GLES30.glVertexAttribPointer(index, size, GLES30.GL_FLOAT, false, DepthMesh.FLOATS * 4, offset * 4)
-    }
-
-    private fun createProgram(vertex: String, fragment: String): Int {
-        val id = GLES30.glCreateProgram()
-        for ((type, source) in listOf(GLES30.GL_VERTEX_SHADER to vertex, GLES30.GL_FRAGMENT_SHADER to fragment)) {
-            val shader = GLES30.glCreateShader(type)
-            GLES30.glShaderSource(shader, source)
-            GLES30.glCompileShader(shader)
-            val ok = IntArray(1)
-            GLES30.glGetShaderiv(shader, GLES30.GL_COMPILE_STATUS, ok, 0)
-            if (ok[0] == 0) throw IllegalStateException(GLES30.glGetShaderInfoLog(shader))
-            GLES30.glAttachShader(id, shader)
-        }
-        GLES30.glLinkProgram(id)
-        return id
     }
 }
 

@@ -31,7 +31,7 @@ jobs:
         run: |
           pip install -q numpy onnx onnxruntime
           python tools/prepare_models.py
-      - run: gradle assembleDebug
+      - run: gradle testDebugUnitTest assembleDebug
       - run: |
           cp app/build/outputs/apk/debug/app-debug.apk realtime3D.apk
           ls -l realtime3D.apk && unzip -l realtime3D.apk | grep -E 'lib/|onnx'

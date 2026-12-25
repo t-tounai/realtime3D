@@ -18,6 +18,43 @@ class FrameReader {
         convert(image.width, image.height, plane.rowStride, plane.pixelStride, image.imageInfo.rotationDegrees)
     }
 
+    /** ARCoreのカメラ画像(YUV)を読む。rotation: 正しい向きにする回転角 */
+    fun read(image: android.media.Image, rotation: Int) {
+        val w = image.width
+        val h = image.height
+        if (source.size != w * h * 4) source = ByteArray(w * h * 4)
+        val yPlane = image.planes[0]
+        val uPlane = image.planes[1]
+        val vPlane = image.planes[2]
+        val yRow = ByteArray(w)
+        val uRow = ByteArray((w / 2 - 1) * uPlane.pixelStride + 1)
+        val vRow = ByteArray((w / 2 - 1) * vPlane.pixelStride + 1)
+        val yBuffer = yPlane.buffer.duplicate()
+        val uBuffer = uPlane.buffer.duplicate()
+        val vBuffer = vPlane.buffer.duplicate()
+        var o = 0
+        for (y in 0 until h) {
+            yBuffer.position(y * yPlane.rowStride)
+            yBuffer.get(yRow)
+            if (y % 2 == 0) {
+                uBuffer.position(y / 2 * uPlane.rowStride)
+                uBuffer.get(uRow)
+                vBuffer.position(y / 2 * vPlane.rowStride)
+                vBuffer.get(vRow)
+            }
+            for (x in 0 until w) {
+                val light = (yRow[x].toInt() and 255) shl 10
+                val u = (uRow[x / 2 * uPlane.pixelStride].toInt() and 255) - 128
+                val v = (vRow[x / 2 * vPlane.pixelStride].toInt() and 255) - 128
+                source[o] = ((light + 1436 * v) shr 10).coerceIn(0, 255).toByte()
+                source[o + 1] = ((light - 352 * u - 731 * v) shr 10).coerceIn(0, 255).toByte()
+                source[o + 2] = ((light + 1815 * u) shr 10).coerceIn(0, 255).toByte()
+                o += 4
+            }
+        }
+        convert(w, h, w * 4, 4, rotation)
+    }
+
     /** 動作確認用: 写真を1コマとして読む。 */
     fun read(bitmap: android.graphics.Bitmap) {
         val buffer = java.nio.ByteBuffer.allocate(bitmap.byteCount)

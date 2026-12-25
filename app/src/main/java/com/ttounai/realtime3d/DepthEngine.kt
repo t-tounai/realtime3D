@@ -14,8 +14,18 @@ import java.nio.FloatBuffer
 class DepthResult(val values: FloatArray, val width: Int, val height: Int)
 
 /** カメラ画像1枚から奥行きを推定する。すべて端末内で動き、通信はしない。 */
-class DepthEngine(private val context: Context) {
+class DepthEngine private constructor(private val context: Context) {
     companion object {
+        private var instance: DepthEngine? = null
+
+        /** AIの準備には時間がかかるので、2つの画面で同じものを使い回す。 */
+        @Synchronized
+        fun shared(context: Context): DepthEngine {
+            val current = instance ?: DepthEngine(context.applicationContext)
+            instance = current
+            return current
+        }
+
         /** カメラ画像を渡すときの一辺の画素数。NPU版モデルの入力サイズと同じ。 */
         const val SIZE = 518
         /** NPU版がこれより遅ければ、NPUで動いていないとみなす。 */
@@ -42,8 +52,14 @@ class DepthEngine(private val context: Context) {
     /** 版ごとに別の印にして、更新後はもう一度NPUを試す。 */
     private val tryingKey = "npuTrying" + appVersion()
 
+    /** まだ準備していないときだけ準備する。 */
+    @Synchronized
+    fun openIfNeeded() {
+        if (session == null) openAuto()
+    }
+
     /** まずNPU版を試し、だめなら軽量版に切り替える。 */
-    fun openAuto() {
+    private fun openAuto() {
         // 前回、NPUの準備中にアプリが落ちていたら、繰り返さないように軽量版で始める
         if (prefs.getBoolean(tryingKey, false)) {
             openLite()
@@ -54,6 +70,7 @@ class DepthEngine(private val context: Context) {
         openNpu()
     }
 
+    @Synchronized
     fun openNpu() {
         close()
         note = ""
@@ -84,6 +101,7 @@ class DepthEngine(private val context: Context) {
         prefs.edit().putBoolean(tryingKey, false).commit()
     }
 
+    @Synchronized
     fun openLite() {
         close()
         note = ""
@@ -94,7 +112,7 @@ class DepthEngine(private val context: Context) {
         usingNpu = false
     }
 
-    fun close() {
+    private fun close() {
         val old = session
         session = null
         if (old != null) old.close()
@@ -104,6 +122,7 @@ class DepthEngine(private val context: Context) {
      * rgb: 正立させた SIZE x SIZE の画像(縦横比は無視して詰めたもの)
      * portrait: 元の画像が縦長かどうか
      */
+    @Synchronized
     fun run(rgb: ByteArray, portrait: Boolean): DepthResult {
         val current = session ?: throw IllegalStateException("AIが未準備")
         val width: Int

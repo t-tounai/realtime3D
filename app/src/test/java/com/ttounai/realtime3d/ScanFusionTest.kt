@@ -1,0 +1,145 @@
+package com.ttounai.realtime3d
+
+import java.io.File
+import java.util.Random
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 計算で作った机の上を周りから撮ったことにして、合成のずれを確かめる。 */
+class ScanFusionTest {
+    private val random = Random(1)
+
+    /** 机(高さ0の板)と、箱、球、壁 */
+    private fun distance(x: Float, y: Float, z: Float): Float {
+        val desk = y
+        val box = boxDistance(x + 0.18f, y - 0.09f, z - 0.02f, 0.10f, 0.09f, 0.06f)
+        val tall = boxDistance(x - 0.05f, y - 0.14f, z + 0.18f, 0.05f, 0.14f, 0.05f)
+        val bx = x - 0.2f
+        val by = y - 0.08f
+        val bz = z - 0.08f
+        val ball = sqrt(bx * bx + by * by + bz * bz) - 0.08f
+        return minOf(minOf(desk, box), minOf(tall, ball))
+    }
+
+    private fun boxDistance(x: Float, y: Float, z: Float, a: Float, b: Float, c: Float): Float {
+        val dx = abs(x) - a
+        val dy = abs(y) - b
+        val dz = abs(z) - c
+        val ox = maxOf(dx, 0f)
+        val oy = maxOf(dy, 0f)
+        val oz = maxOf(dz, 0f)
+        return sqrt(ox * ox + oy * oy + oz * oz) + minOf(maxOf(dx, maxOf(dy, dz)), 0f)
+    }
+
+    private fun makeFrame(angle: Float, height: Float): ScanFrame {
+        val ex = 0.75f * sin(angle)
+        val ez = 0.75f * cos(angle)
+        // 机の中央の少し上を向く
+        val length = sqrt(ex * ex + (height - 0.05f) * (height - 0.05f) + ez * ez)
+        val bx = ex / length
+        val by = (height - 0.05f) / length
+        val bz = ez / length
+        val side = sqrt(bx * bx + bz * bz)
+        val rx = bz / side
+        val rz = -bx / side
+        val ux = by * rz
+        val uy = bz * rx - bx * rz
+        val uz = -by * rx
+        val pose = floatArrayOf(rx, 0f, rz, 0f, ux, uy, uz, 0f, bx, by, bz, 0f, ex, height, ez, 1f)
+        val w = ScanFrame.WIDTH
+        val h = ScanFrame.HEIGHT
+        val focal = w * 0.78f
+        val truth = FloatArray(w * h)
+        val color = ByteArray(w * h * 3)
+        for (y in 0 until h) for (x in 0 until w) {
+            val cx = (x + 0.5f - w / 2f) / focal
+            val cy = -(y + 0.5f - h / 2f) / focal
+            val dx = rx * cx + ux * cy - bx
+            val dy = uy * cy - by
+            val dz = rz * cx + uz * cy - bz
+            val norm = sqrt(dx * dx + dy * dy + dz * dz)
+            var t = 0f
+            for (step in 0 until 120) {
+                val d = distance(ex + dx * t, height + dy * t, ez + dz * t)
+                if (d < 0.0005f || t > 8f) break
+                t += d / norm
+            }
+            truth[y * w + x] = minOf(t, 8f)
+            val px = ex + dx * t
+            val py = height + dy * t
+            val pz = ez + dz * t
+            val check = (Math.floor(px * 10.0).toInt() + Math.floor(pz * 10.0).toInt()) and 1
+            val rgb = if (py < 0.003f) {
+                if (check == 0) intArrayOf(150, 115, 80) else intArrayOf(190, 155, 115)
+            } else if (px < -0.05f) {
+                intArrayOf(60, 110, 200)
+            } else if (px < 0.11f) {
+                intArrayOf(220, 200, 60)
+            } else {
+                intArrayOf(210, 70, 60)
+            }
+            for (c in 0..2) color[(y * w + x) * 3 + c] = rgb[c].toByte()
+        }
+        // AIの奥行き: コマごとに基準が違い、画面の場所で少しゆがむ
+        val scale = 0.6f + 0.8f * random.nextFloat()
+        val offset = 0.4f * random.nextFloat()
+        val phase = random.nextFloat() * 6f
+        val near = FloatArray(w * h) { i ->
+            val bend = 1f + 0.03f * sin(phase + (i % w) * 0.02f) * cos((i / w) * 0.02f)
+            (bend / truth[i] - offset) / scale + 0.004f * random.nextGaussian().toFloat()
+        }
+        // ARCoreの奥行き: 粗く、縁がぼけ、2%ほどずれる
+        val drift = 1f + 0.015f * random.nextGaussian().toFloat()
+        val reference = FloatArray(ScanFrame.REF_WIDTH * ScanFrame.REF_HEIGHT) { i ->
+            val x = i % ScanFrame.REF_WIDTH * 4 + 2
+            val y = i / ScanFrame.REF_WIDTH * 4 + 2
+            val z = truth[y * w + x] * drift * (1f + 0.02f * random.nextGaussian().toFloat())
+            if (random.nextFloat() < 0.1f) z * 1.4f else if (z > 6f) 0f else z
+        }
+        // 位置のずれ 約3mm
+        for (c in 12..14) pose[c] += 0.003f * random.nextGaussian().toFloat()
+        return ScanFrame(focal, focal, w / 2f, h / 2f, pose, near, color, reference)
+    }
+
+    @Test
+    fun deskIsRebuiltWithoutDoubleSurfaces() {
+        val frames = List(50) { i -> makeFrame(i * 0.125f, 0.45f + 0.15f * sin(i * 0.4f)) }
+        val start = System.nanoTime()
+        val mesh = ScanFusion(frames, ScanPlace.DESK) {}.run()
+        val seconds = (System.nanoTime() - start) / 1e9
+        val errors = FloatArray(mesh.pointCount) { i ->
+            abs(distance(mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2]))
+        }
+        errors.sort()
+        val middle = errors[errors.size / 2]
+        val worst = errors[errors.size * 95 / 100]
+        println("usable=${frames.count { it.usable }} points=${mesh.pointCount} triangles=${mesh.triangles.size / 3}")
+        println("ずれ 中央値=${middle * 1000}mm 95%=${worst * 1000}mm 時間=${seconds}s")
+
+        // 面の表が外側を向いているか
+        var outward = 0
+        for (i in 0 until mesh.pointCount) {
+            val e = 0.004f
+            val x = mesh.positions[i * 3]
+            val y = mesh.positions[i * 3 + 1]
+            val z = mesh.positions[i * 3 + 2]
+            val ahead = distance(x + mesh.normals[i * 3] * e, y + mesh.normals[i * 3 + 1] * e, z + mesh.normals[i * 3 + 2] * e)
+            if (ahead > distance(x, y, z)) outward++
+        }
+        println("外向きの割合=${outward.toFloat() / mesh.pointCount}")
+
+        val folder = File("build/scan")
+        folder.mkdirs()
+        val file = File(folder, "desk.r3d")
+        mesh.save(file)
+        val again = ScanMesh.load(file)
+        assertTrue(again.positions.contentEquals(mesh.positions) && again.triangles.contentEquals(mesh.triangles))
+        assertTrue(middle < 0.006f)
+        assertTrue(worst < 0.02f)
+        assertTrue(outward > mesh.pointCount * 0.9)
+    }
+}
