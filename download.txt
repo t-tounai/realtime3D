@@ -1,0 +1,5 @@
+total 34368
+-rwxrwx--- 1 u0_a122 media_rw 35184754 2026-12-25 11:30 realtime3D_20261225_120000_DESK.zip
+35184754 /data/data/com.ttounai.realtime3d/files/scans/20261225_120000_DESK.r3d
+35184754 /data/data/com.ttounai.realtime3d/files/scans/20261225_120000_DESK.zip
+70369508 total

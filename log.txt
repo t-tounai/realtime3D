@@ -1,0 +1,150 @@
+12-25 11:29:04.642  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:123)
+12-25 11:29:04.642  2795  2830 W CameraX : 	... 5 more
+12-25 11:29:05.146  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:05.146  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:05.147  2795  2830 W CameraX : Retry init. Start time 116834 current time 118383
+12-25 11:29:05.147  2795  2830 W CameraX : androidx.camera.core.impl.CameraValidator$CameraIdListIncorrectException: Expected camera missing from device.
+12-25 11:29:05.147  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:142)
+12-25 11:29:05.147  2795  2830 W CameraX : 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:05.147  2795  2830 W CameraX : 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:05.147  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-25 11:29:05.147  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-25 11:29:05.147  2795  2830 W CameraX : 	at java.lang.Thread.run(Thread.java:1012)
+12-25 11:29:05.147  2795  2830 W CameraX : Caused by: java.lang.IllegalArgumentException: No available camera can be found
+12-25 11:29:05.147  2795  2830 W CameraX : 	at androidx.camera.core.CameraSelector.select(CameraSelector.java:107)
+12-25 11:29:05.147  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:123)
+12-25 11:29:05.147  2795  2830 W CameraX : 	... 5 more
+12-25 11:29:05.653  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:05.653  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:05.654  2795  2830 W CameraX : Retry init. Start time 116834 current time 118890
+12-25 11:29:05.654  2795  2830 W CameraX : androidx.camera.core.impl.CameraValidator$CameraIdListIncorrectException: Expected camera missing from device.
+12-25 11:29:05.654  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:142)
+12-25 11:29:05.654  2795  2830 W CameraX : 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:05.654  2795  2830 W CameraX : 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:05.654  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-25 11:29:05.654  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-25 11:29:05.654  2795  2830 W CameraX : 	at java.lang.Thread.run(Thread.java:1012)
+12-25 11:29:05.654  2795  2830 W CameraX : Caused by: java.lang.IllegalArgumentException: No available camera can be found
+12-25 11:29:05.654  2795  2830 W CameraX : 	at androidx.camera.core.CameraSelector.select(CameraSelector.java:107)
+12-25 11:29:05.654  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:123)
+12-25 11:29:05.654  2795  2830 W CameraX : 	... 5 more
+12-25 11:29:06.159  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:06.159  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:06.160  2795  2830 W CameraX : Retry init. Start time 116834 current time 119396
+12-25 11:29:06.160  2795  2830 W CameraX : androidx.camera.core.impl.CameraValidator$CameraIdListIncorrectException: Expected camera missing from device.
+12-25 11:29:06.160  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:142)
+12-25 11:29:06.160  2795  2830 W CameraX : 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:06.160  2795  2830 W CameraX : 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:06.160  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-25 11:29:06.160  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-25 11:29:06.160  2795  2830 W CameraX : 	at java.lang.Thread.run(Thread.java:1012)
+12-25 11:29:06.160  2795  2830 W CameraX : Caused by: java.lang.IllegalArgumentException: No available camera can be found
+12-25 11:29:06.160  2795  2830 W CameraX : 	at androidx.camera.core.CameraSelector.select(CameraSelector.java:107)
+12-25 11:29:06.160  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:123)
+12-25 11:29:06.160  2795  2830 W CameraX : 	... 5 more
+12-25 11:29:06.666  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:06.666  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:06.667  2795  2830 W CameraX : Retry init. Start time 116834 current time 119903
+12-25 11:29:06.667  2795  2830 W CameraX : androidx.camera.core.impl.CameraValidator$CameraIdListIncorrectException: Expected camera missing from device.
+12-25 11:29:06.667  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:142)
+12-25 11:29:06.667  2795  2830 W CameraX : 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:06.667  2795  2830 W CameraX : 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:06.667  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-25 11:29:06.667  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-25 11:29:06.667  2795  2830 W CameraX : 	at java.lang.Thread.run(Thread.java:1012)
+12-25 11:29:06.667  2795  2830 W CameraX : Caused by: java.lang.IllegalArgumentException: No available camera can be found
+12-25 11:29:06.667  2795  2830 W CameraX : 	at androidx.camera.core.CameraSelector.select(CameraSelector.java:107)
+12-25 11:29:06.667  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:123)
+12-25 11:29:06.667  2795  2830 W CameraX : 	... 5 more
+12-25 11:29:07.173  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:07.173  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:07.174  2795  2830 W CameraX : Retry init. Start time 116834 current time 120410
+12-25 11:29:07.174  2795  2830 W CameraX : androidx.camera.core.impl.CameraValidator$CameraIdListIncorrectException: Expected camera missing from device.
+12-25 11:29:07.174  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:142)
+12-25 11:29:07.174  2795  2830 W CameraX : 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:07.174  2795  2830 W CameraX : 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:07.174  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-25 11:29:07.174  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-25 11:29:07.174  2795  2830 W CameraX : 	at java.lang.Thread.run(Thread.java:1012)
+12-25 11:29:07.174  2795  2830 W CameraX : Caused by: java.lang.IllegalArgumentException: No available camera can be found
+12-25 11:29:07.174  2795  2830 W CameraX : 	at androidx.camera.core.CameraSelector.select(CameraSelector.java:107)
+12-25 11:29:07.174  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:123)
+12-25 11:29:07.174  2795  2830 W CameraX : 	... 5 more
+12-25 11:29:07.679  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:07.679  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:07.680  2795  2830 W CameraX : Retry init. Start time 116834 current time 120916
+12-25 11:29:07.680  2795  2830 W CameraX : androidx.camera.core.impl.CameraValidator$CameraIdListIncorrectException: Expected camera missing from device.
+12-25 11:29:07.680  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:142)
+12-25 11:29:07.680  2795  2830 W CameraX : 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:07.680  2795  2830 W CameraX : 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:07.680  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-25 11:29:07.680  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-25 11:29:07.680  2795  2830 W CameraX : 	at java.lang.Thread.run(Thread.java:1012)
+12-25 11:29:07.680  2795  2830 W CameraX : Caused by: java.lang.IllegalArgumentException: No available camera can be found
+12-25 11:29:07.680  2795  2830 W CameraX : 	at androidx.camera.core.CameraSelector.select(CameraSelector.java:107)
+12-25 11:29:07.680  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:123)
+12-25 11:29:07.680  2795  2830 W CameraX : 	... 5 more
+12-25 11:29:08.187  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:08.187  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:08.187  2795  2830 W CameraX : Retry init. Start time 116834 current time 121423
+12-25 11:29:08.187  2795  2830 W CameraX : androidx.camera.core.impl.CameraValidator$CameraIdListIncorrectException: Expected camera missing from device.
+12-25 11:29:08.187  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:142)
+12-25 11:29:08.187  2795  2830 W CameraX : 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:08.187  2795  2830 W CameraX : 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:08.187  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-25 11:29:08.187  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-25 11:29:08.187  2795  2830 W CameraX : 	at java.lang.Thread.run(Thread.java:1012)
+12-25 11:29:08.187  2795  2830 W CameraX : Caused by: java.lang.IllegalArgumentException: No available camera can be found
+12-25 11:29:08.187  2795  2830 W CameraX : 	at androidx.camera.core.CameraSelector.select(CameraSelector.java:107)
+12-25 11:29:08.187  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:123)
+12-25 11:29:08.187  2795  2830 W CameraX : 	... 5 more
+12-25 11:29:08.694  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:08.694  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:08.694  2795  2830 W CameraX : Retry init. Start time 116834 current time 121930
+12-25 11:29:08.694  2795  2830 W CameraX : androidx.camera.core.impl.CameraValidator$CameraIdListIncorrectException: Expected camera missing from device.
+12-25 11:29:08.694  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:142)
+12-25 11:29:08.694  2795  2830 W CameraX : 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:08.694  2795  2830 W CameraX : 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:08.694  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-25 11:29:08.694  2795  2830 W CameraX : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-25 11:29:08.694  2795  2830 W CameraX : 	at java.lang.Thread.run(Thread.java:1012)
+12-25 11:29:08.694  2795  2830 W CameraX : Caused by: java.lang.IllegalArgumentException: No available camera can be found
+12-25 11:29:08.694  2795  2830 W CameraX : 	at androidx.camera.core.CameraSelector.select(CameraSelector.java:107)
+12-25 11:29:08.694  2795  2830 W CameraX : 	at androidx.camera.core.impl.CameraValidator.validateCameras(CameraValidator.java:123)
+12-25 11:29:08.694  2795  2830 W CameraX : 	... 5 more
+12-25 11:29:09.200  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX.lambda$initAndRetryRecursively$2$androidx-camera-core-CameraX(CameraX.java:393)
+12-25 11:29:09.200  2795  2830 W CameraValidator: 	at androidx.camera.core.CameraX$$ExternalSyntheticLambda2.run(D8$$SyntheticClass:0)
+12-25 11:29:09.200  2795  2830 E CameraX : The device might underreport the amount of the cameras. Finish the initialize task since we are already reaching the maximum number of retries.
+12-25 11:30:11.621  1519  1552 I MediaProvider: Open with lower FS for /storage/emulated/0/Download/.pending-1798803011-realtime3D_20261225_120000_DESK.zip. Uid: 10141
+12-25 11:30:11.680  1519  1552 D MediaProvider: Moving /storage/emulated/0/Download/.pending-1798803011-realtime3D_20261225_120000_DESK.zip to /storage/emulated/0/Download/realtime3D_20261225_120000_DESK.zip
+12-25 11:30:14.927  2795  2795 E realtime3D: ARCoreを始められない
+12-25 11:30:14.927  2795  2795 E realtime3D: com.google.ar.core.exceptions.FatalException: Failed to launch installer.
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at com.google.ar.core.x.o(InstallService.java:8)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at com.google.ar.core.x.h(InstallService.java:10)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at com.google.ar.core.InstallActivity.startInstaller(InstallActivity.java:3)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at com.google.ar.core.InstallActivity.onResume(InstallActivity.java:3)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.Instrumentation.callActivityOnResume(Instrumentation.java:1603)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.Activity.performResume(Activity.java:8743)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.ActivityThread.performResumeActivity(ActivityThread.java:4952)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.ActivityThread.handleResumeActivity(ActivityThread.java:4995)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.servertransaction.ResumeActivityItem.execute(ResumeActivityItem.java:57)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.servertransaction.ActivityTransactionItem.execute(ActivityTransactionItem.java:45)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.servertransaction.TransactionExecutor.executeLifecycleState(TransactionExecutor.java:180)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.servertransaction.TransactionExecutor.execute(TransactionExecutor.java:98)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.ActivityThread$H.handleMessage(ActivityThread.java:2443)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.os.Handler.dispatchMessage(Handler.java:106)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.os.Looper.loopOnce(Looper.java:205)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.os.Looper.loop(Looper.java:294)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.ActivityThread.main(ActivityThread.java:8177)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at java.lang.reflect.Method.invoke(Native Method)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:552)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:971)
+12-25 11:30:14.927  2795  2795 E realtime3D: Caused by: android.content.ActivityNotFoundException: No Activity found to handle Intent { act=android.intent.action.VIEW dat=market://details/... }
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.Instrumentation.checkStartActivityResult(Instrumentation.java:2239)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.Instrumentation.execStartActivity(Instrumentation.java:1878)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.Activity.startActivityForResult(Activity.java:5589)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.Activity.startActivityForResult(Activity.java:5547)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.Activity.startActivity(Activity.java:6045)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at android.app.Activity.startActivity(Activity.java:6012)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	at com.google.ar.core.x.o(InstallService.java:7)
+12-25 11:30:14.927  2795  2795 E realtime3D: 	... 19 more
