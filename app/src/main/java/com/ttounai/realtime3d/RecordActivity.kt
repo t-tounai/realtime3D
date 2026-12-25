@@ -292,16 +292,19 @@ class RecordActivity : ComponentActivity() {
             removeOldFiles()
             try {
                 val start = System.nanoTime()
-                val mesh = ScanFusion(frames, chosen) { text -> main.post { info.text = text } }.run()
+                val fusion = ScanFusion(frames, chosen) { text -> main.post { info.text = text } }
+                val mesh = fusion.run()
                 val seconds = (System.nanoTime() - start) / 1e9
                 val used = frames.count { it.usable }
                 android.util.Log.i("realtime3D", "合成 $used/${frames.size}コマ ${mesh.pointCount}点 ${seconds}秒")
                 val file = File(scanFolder(), recordFile!!.name.removeSuffix(".zip") + ".r3d")
                 mesh.save(file)
                 removeOldFiles()
-                val text = "%s  %d/%dコマを使用\n%,d点  合成 %.1f秒".format(
-                    chosen.label, used, frames.size, mesh.pointCount, seconds
+                var text = "%s  %d/%dコマを使用\n%,d点  合成 %.1f秒\n%s".format(
+                    chosen.label, used, frames.size, mesh.pointCount, seconds, fusion.summary
                 )
+                if (fusion.backupCount > 0) text += "\n目印不足 ${fusion.backupCount}コマ"
+                if (used < ArRecorder.ENOUGH_FRAMES) text += "\nコマが少なめです。長めに撮ると形が良くなります。"
                 main.post { showMesh(mesh, text) }
             } catch (e: Throwable) {
                 android.util.Log.e("realtime3D", "合成できない", e)
@@ -460,6 +463,9 @@ class RecordActivity : ComponentActivity() {
             val seconds = (System.currentTimeMillis() - recordStart) / 1000
             val text = "● 記録中 ${seconds}秒  ${recorder.frameCount}/${ArRecorder.MAX_FRAMES}コマ"
             if (!trackingOk) return text + "\n" + trackingText
+            if (seconds >= 5 && recorder.frameCount < ArRecorder.ENOUGH_FRAMES && !recorder.tooFast) {
+                return text + "\nもう少し撮ってください（目安${ArRecorder.ENOUGH_FRAMES}コマ以上）。\n横へ回り込むと増えます。"
+            }
             if (recorder.tooFast) return text + "\n少し速いです。ゆっくり動かしてください。"
             if (recorder.frameCount == 0 && seconds >= 3) return text + "\n横にゆっくり動かしてください。"
             return text

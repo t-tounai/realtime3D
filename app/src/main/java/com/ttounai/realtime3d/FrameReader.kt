@@ -28,6 +28,17 @@ class FrameReader {
         return out.toByteArray()
     }
 
+    /** 直前に読んだARCoreのカメラ画像(回転前)を、模様を探すための白黒画像にする。 */
+    fun sensorGray(width: Int, height: Int): ByteArray {
+        val color = sensorColor(width, height)
+        return ByteArray(width * height) { i ->
+            val r = color[i * 3].toInt() and 255
+            val g = color[i * 3 + 1].toInt() and 255
+            val b = color[i * 3 + 2].toInt() and 255
+            ((r * 77 + g * 150 + b * 29) shr 8).toByte()
+        }
+    }
+
     /** 直前に読んだARCoreのカメラ画像(回転前)を、合成で使う大きさのRGBにする。 */
     fun sensorColor(width: Int, height: Int): ByteArray {
         val out = ByteArray(width * height * 3)

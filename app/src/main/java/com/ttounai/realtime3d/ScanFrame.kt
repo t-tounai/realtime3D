@@ -18,11 +18,15 @@ class ScanFrame(
     /** ARCoreの奥行き(m)。0 は不明 */
     val reference: FloatArray,
     /** 画像の鮮明さ。ぶれるほど小さい */
-    val sharpness: Float
+    val sharpness: Float,
+    /** 同じ模様を探すための白黒画像 */
+    val gray: ByteArray
 ) {
     companion object {
         const val WIDTH = 512
         const val HEIGHT = 384
+        const val GRAY_WIDTH = 640
+        const val GRAY_HEIGHT = 480
         const val REF_WIDTH = 128
         const val REF_HEIGHT = 96
         /** 場所ごとの細かい補正の数 */
@@ -81,6 +85,20 @@ class ScanFrame(
     var offset = 0f
     val fix = FloatArray(FIX_WIDTH * FIX_HEIGHT)
     var usable = false
+
+    /** 画素の間の位置(画素の中央が0.5)での値 */
+    fun nearBetween(x: Float, y: Float): Float {
+        val px = (x - 0.5f).coerceIn(0f, WIDTH - 1.001f)
+        val py = (y - 0.5f).coerceIn(0f, HEIGHT - 1.001f)
+        val ix = px.toInt()
+        val iy = py.toInt()
+        val tx = px - ix
+        val ty = py - iy
+        val i = iy * WIDTH + ix
+        val top = nearAt(i) * (1 - tx) + nearAt(i + 1) * tx
+        val bottom = nearAt(i + WIDTH) * (1 - tx) + nearAt(i + WIDTH + 1) * tx
+        return top * (1 - ty) + bottom * ty
+    }
 
     /** 距離(m)。求められないときは 0 */
     fun depthAt(x: Int, y: Int): Float {

@@ -35,6 +35,32 @@ class ScanFusionTest {
         return sqrt(ox * ox + oy * oy + oz * oz) + minOf(maxOf(dx, maxOf(dy, dz)), 0f)
     }
 
+    /** 場所で決まる、大小の混ざった模様の明るさ */
+    private fun texture(x: Float, y: Float, z: Float): Float {
+        var sum = 0f
+        for ((size, power) in listOf(0.05f to 0.4f, 0.02f to 0.35f, 0.008f to 0.25f)) {
+            val a = Math.floor((x / size).toDouble()).toInt()
+            val b = Math.floor((y / size).toDouble() + 0.5).toInt()
+            val c = Math.floor((z / size).toDouble()).toInt()
+            var h = a * 374761393 + b * 668265263 + c * 1274126177
+            h = (h xor (h ushr 13)) * 1103515245
+            sum += power * ((h xor (h ushr 16)) and 255) / 255f
+        }
+        return sum
+    }
+
+    /** 視線の方向へ、面に当たるまで進む。 */
+    private fun hit(x: Float, y: Float, z: Float, dx: Float, dy: Float, dz: Float): Float {
+        val norm = sqrt(dx * dx + dy * dy + dz * dz)
+        var t = 0f
+        for (step in 0 until 120) {
+            val d = distance(x + dx * t, y + dy * t, z + dz * t)
+            if (d < 0.0005f || t > 8f) break
+            t += d / norm
+        }
+        return minOf(t, 8f)
+    }
+
     private fun makeFrame(angle: Float, height: Float): ScanFrame {
         val ex = 0.75f * sin(angle)
         val ez = 0.75f * cos(angle)
@@ -61,14 +87,8 @@ class ScanFusionTest {
             val dx = rx * cx + ux * cy - bx
             val dy = uy * cy - by
             val dz = rz * cx + uz * cy - bz
-            val norm = sqrt(dx * dx + dy * dy + dz * dz)
-            var t = 0f
-            for (step in 0 until 120) {
-                val d = distance(ex + dx * t, height + dy * t, ez + dz * t)
-                if (d < 0.0005f || t > 8f) break
-                t += d / norm
-            }
-            truth[y * w + x] = minOf(t, 8f)
+            val t = hit(ex, height, ez, dx, dy, dz)
+            truth[y * w + x] = t
             val px = ex + dx * t
             val py = height + dy * t
             val pz = ez + dz * t
@@ -84,6 +104,18 @@ class ScanFusionTest {
             }
             for (c in 0..2) color[(y * w + x) * 3 + c] = rgb[c].toByte()
         }
+        val gw = ScanFrame.GRAY_WIDTH
+        val gh = ScanFrame.GRAY_HEIGHT
+        val gray = ByteArray(gw * gh) { i ->
+            val cx = (i % gw + 0.5f - gw / 2f) / (focal * gw / w)
+            val cy = -(i / gw + 0.5f - gh / 2f) / (focal * gw / w)
+            val dx = rx * cx + ux * cy - bx
+            val dy = uy * cy - by
+            val dz = rz * cx + uz * cy - bz
+            val t = hit(ex, height, ez, dx, dy, dz)
+            val light = 30 + 190 * texture(ex + dx * t, height + dy * t, ez + dz * t) + 3 * random.nextGaussian()
+            light.toInt().coerceIn(0, 255).toByte()
+        }
         // AIの奥行き: コマごとに基準が違い、画面の場所で少しゆがむ
         val scale = 0.6f + 0.8f * random.nextFloat()
         val offset = 0.4f * random.nextFloat()
@@ -92,17 +124,26 @@ class ScanFusionTest {
             val bend = 1f + 0.03f * sin(phase + (i % w) * 0.01f) * cos((i / w) * 0.01f)
             (bend / truth[i] - offset) / scale + 0.004f * random.nextGaussian().toFloat()
         }
-        // ARCoreの奥行き: 粗く、縁がぼけ、2%ほどずれる
+        // ARCoreの奥行き: 実機の記録と同じように、つやのある机の半分ほどが遠くに化ける
         val drift = 1f + 0.015f * random.nextGaussian().toFloat()
         val reference = FloatArray(ScanFrame.REF_WIDTH * ScanFrame.REF_HEIGHT) { i ->
             val x = i % ScanFrame.REF_WIDTH * 4 + 2
             val y = i / ScanFrame.REF_WIDTH * 4 + 2
             val z = truth[y * w + x] * drift * (1f + 0.02f * random.nextGaussian().toFloat())
-            if (random.nextFloat() < 0.1f) z * 1.4f else if (z > 6f) 0f else z
+            if ((x + y / 2 + (angle * 90).toInt()) % 300 > 150) z * 1.7f else if (z > 6f) 0f else z
         }
-        // 位置のずれ 約3mm
-        for (c in 12..14) pose[c] += 0.003f * random.nextGaussian().toFloat()
-        return ScanFrame(focal, focal, w / 2f, h / 2f, pose, near, color, reference, 0.5f)
+        // 位置のずれ 約8mm、向きのずれ 約0.5度
+        for (c in 12..14) pose[c] += 0.008f * random.nextGaussian().toFloat()
+        val wrong = FloatArray(3) { 0.009f * random.nextGaussian().toFloat() }
+        for (k in 0..8 step 4) {
+            val px = pose[k]
+            val py = pose[k + 1]
+            val pz = pose[k + 2]
+            pose[k] = px + wrong[1] * pz - wrong[2] * py
+            pose[k + 1] = py + wrong[2] * px - wrong[0] * pz
+            pose[k + 2] = pz + wrong[0] * py - wrong[1] * px
+        }
+        return ScanFrame(focal, focal, w / 2f, h / 2f, pose, near, color, reference, 0.5f, gray)
     }
 
     /** 生データを書いて読み戻し、合成に必要な値が残っているか確かめる。 */
@@ -157,7 +198,11 @@ class ScanFusionTest {
     fun deskIsRebuiltWithoutDoubleSurfaces() {
         val frames = List(50) { i -> makeFrame(i * 0.125f, 0.45f + 0.15f * sin(i * 0.4f)) }
         val start = System.nanoTime()
-        val mesh = ScanFusion(frames, ScanPlace.DESK) {}.run()
+        val fusion = ScanFusion(frames, ScanPlace.DESK) { text ->
+            if (!text.startsWith("合成")) println("%5.1f秒 %s".format((System.nanoTime() - start) / 1e9, text))
+        }
+        val mesh = fusion.run()
+        println(fusion.summary + " 代用=" + fusion.backupCount)
         val seconds = (System.nanoTime() - start) / 1e9
         val errors = FloatArray(mesh.pointCount) { i ->
             abs(distance(mesh.positions[i * 3], mesh.positions[i * 3 + 1], mesh.positions[i * 3 + 2]))

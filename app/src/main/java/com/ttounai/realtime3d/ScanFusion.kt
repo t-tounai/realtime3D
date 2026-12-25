@@ -23,9 +23,10 @@ enum class ScanPlace(
 
 /**
  * 記録したコマを1つの3Dにまとめる。
- * 1. ぶれたコマを除き、AIの奥行きを、ARCoreの奥行きとほかのコマに合わせて実寸に直す
- * 2. 空間を小さなマスに分け、面までの距離を全コマで平均する(TSDF)
- * 3. 平均した距離が0になる所をつないで面にする(Surface Nets)
+ * 1. ぶれたコマを除き、写真どうしの見比べでカメラの位置を直す(PoseRefiner)
+ * 2. AIの奥行きを、見比べで分かった距離とほかのコマに合わせて実寸に直す
+ * 3. 空間を小さなマスに分け、面までの距離を全コマで平均する(TSDF)
+ * 4. 平均した距離が0になる所をつないで面にする(Surface Nets)
  */
 class ScanFusion(
     private val allFrames: List<ScanFrame>,
@@ -38,6 +39,10 @@ class ScanFusion(
 
     fun run(): ScanMesh {
         frames = removeBlurred(allFrames)
+        val refiner = PoseRefiner(frames, progress)
+        val found = refiner.run()
+        summary = refiner.summary
+        for ((i, frame) in frames.withIndex()) known[frame] = found[i]
         progress("距離を合わせています")
         fitDepths()
         val good = frames.filter { it.usable }
@@ -60,6 +65,14 @@ class ScanFusion(
     }
 
     private var middleSharpness = 1f
+
+    /** 写真どうしの見比べで距離が分かった点 */
+    private val known = HashMap<ScanFrame, List<DepthPoint>>()
+    var summary = ""
+        private set
+    /** 写真の見比べで距離を合わせられず、ARCoreの奥行きで代用したコマの数 */
+    var backupCount = 0
+        private set
 
     // ---- 1. 距離合わせ ----
 
@@ -84,20 +97,26 @@ class ScanFusion(
     private fun fitDepths() {
         parallel(frames.size) { index ->
             val frame = frames[index]
-            val samples = referenceSamples(frame)
-            frame.usable = samples.count >= 1000 && fitLine(frame, samples)
+            frame.usable = fitLine(frame, knownSamples(frame), 40)
         }
+        // 目印が足りないコマだけ、ARCoreの奥行きで代用する
+        val backup = frames.filter { !it.usable }
+        for (frame in backup) {
+            known.remove(frame)
+            frame.usable = fitLine(frame, referenceSamples(frame), 1000)
+        }
+        backupCount = backup.count { it.usable }
         // となりのコマと食い違わないように、少しずつ寄せ合う
         val neighbors = frames.map { findNeighbors(it) }
         for (round in 0 until 6) {
             parallel(frames.size) { index ->
                 val frame = frames[index]
                 if (frame.usable) {
-                    val samples = referenceSamples(frame)
+                    val samples = if (known.containsKey(frame)) knownSamples(frame) else referenceSamples(frame)
                     addNeighborSamples(frame, neighbors[index], samples)
                     val oldScale = frame.scale
                     val oldOffset = frame.offset
-                    if (fitLine(frame, samples)) {
+                    if (fitLine(frame, samples, 40)) {
                         // 全コマ同時に動かすので、半分ずつ動かして行き過ぎを防ぐ
                         frame.scale = (frame.scale + oldScale) / 2
                         frame.offset = (frame.offset + oldOffset) / 2
@@ -109,6 +128,19 @@ class ScanFusion(
                 }
             }
         }
+    }
+
+    private fun knownSamples(frame: ScanFrame): Samples {
+        val list = known[frame] ?: emptyList()
+        val samples = Samples(list.size + 8 * 1400)
+        for (point in list) {
+            if (point.z > place.farthest * 1.5f) continue
+            val x = point.x.toInt()
+            val y = point.y.toInt()
+            if (x < 2 || y < 2 || x >= ScanFrame.WIDTH - 2 || y >= ScanFrame.HEIGHT - 2) continue
+            samples.add(frame.nearBetween(point.x, point.y), 1f / point.z, 2f, y * ScanFrame.WIDTH + x)
+        }
+        return samples
     }
 
     private fun referenceSamples(frame: ScanFrame): Samples {
@@ -127,7 +159,8 @@ class ScanFusion(
     }
 
     /** 外れた値の影響を弱めながら、1/距離 = scale * near + offset を求める。 */
-    private fun fitLine(frame: ScanFrame, samples: Samples): Boolean {
+    private fun fitLine(frame: ScanFrame, samples: Samples, minimum: Int): Boolean {
+        if (samples.count < minimum) return false
         var a = 0.0
         var b = 0.0
         var limit = 0.0
@@ -163,6 +196,14 @@ class ScanFusion(
             limit = maxOf(0.06, 0.5 * Math.pow(0.7, round.toDouble()))
         }
         if (a <= 0 || a.isNaN() || b.isNaN()) return false
+        // 直線の近くに半分も集まらないなら、その見本は当てにならない
+        var close = 0
+        for (i in 0 until samples.count) {
+            val p = samples.pixel[i]
+            val y = samples.inverse[i] / (1.0 + frame.fixAt(p % ScanFrame.WIDTH, p / ScanFrame.WIDTH))
+            if (abs(a * samples.near[i] + b - y) < 0.1 * y) close++
+        }
+        if (close < samples.count * 0.5) return false
         frame.scale = a.toFloat()
         frame.offset = b.toFloat()
         return true

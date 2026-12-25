@@ -19,9 +19,11 @@ class ArRecorder(
     private val onError: (Throwable) -> Unit
 ) {
     companion object {
-        const val MAX_FRAMES = 100
-        private const val MOVE = 0.10f
-        private const val TURN_DEGREES = 10f
+        const val MAX_FRAMES = 120
+        /** 形がきれいに出る目安。これより少ないと画面で知らせる */
+        const val ENOUGH_FRAMES = 20
+        private const val MOVE = 0.04f
+        private const val TURN_DEGREES = 4f
         /** 露光中に像が動いた量(画素)。これを超えるコマは、止まるまで待つ */
         private const val BLUR_LIMIT = 2.5f
         /** 待っている間に離れすぎたとき、ここまでは許す */
@@ -103,12 +105,8 @@ class ArRecorder(
 
         var image: Image? = null
         try {
-            val reference = readReference(frame)
-            // ARCoreの奥行きがまだ出ていないコマは残さない
-            if (reference == null) {
-                busy.set(false)
-                return
-            }
+            // ARCoreの奥行きは予備なので、まだ出ていなければ「不明」のまま残す
+            val reference = readReference(frame) ?: FloatArray(ScanFrame.REF_WIDTH * ScanFrame.REF_HEIGHT)
             image = frame.acquireCameraImage()
             reader.read(image, rotation)
             val intrinsics = camera.imageIntrinsics
@@ -129,7 +127,8 @@ class ArRecorder(
                             focal[0] * sx, focal[1] * sy, center[0] * sx, center[1] * sy, pose,
                             toSensorDepth(depth, rotation),
                             reader.sensorColor(ScanFrame.WIDTH, ScanFrame.HEIGHT),
-                            reference, reader.sharpness()
+                            reference, reader.sharpness(),
+                            reader.sensorGray(ScanFrame.GRAY_WIDTH, ScanFrame.GRAY_HEIGHT)
                         )
                         frames.add(made)
                         frameCount = frames.size
@@ -248,7 +247,7 @@ class ArRecorder(
                     valid++
                 }
             }
-            return if (valid >= 1000) out else null
+            return if (valid > 0) out else null
         } finally {
             image.close()
         }
