@@ -5,7 +5,6 @@ plugins {
 
 // -Pemulator を付けると、エミュレーターで動く版(NPUなし)を作る。動作確認専用
 val forEmulator = project.hasProperty("emulator")
-val ortVersion = "1.29.0"
 
 android {
     namespace = "com.ttounai.realtime3d"
@@ -41,10 +40,11 @@ android {
 }
 
 dependencies {
-    if (forEmulator) {
-        implementation("com.microsoft.onnxruntime:onnxruntime-android:$ortVersion")
-    } else {
-        implementation("com.microsoft.onnxruntime:onnxruntime-android-qnn:$ortVersion")
+    // NPU用の3つは、Qualcommが動作確認した組み合わせにそろえる
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.30.0")
+    if (!forEmulator) {
+        implementation("com.qualcomm.qti:onnxruntime-android-qnn:2.9.0")
+        implementation("com.qualcomm.qti:qnn-runtime:2.53.0")
     }
     implementation("androidx.activity:activity-ktx:1.9.3")
     implementation("androidx.camera:camera-camera2:1.4.1")

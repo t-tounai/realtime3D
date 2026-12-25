@@ -1,6 +1,8 @@
 package com.ttounai.realtime3d
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.BitmapFactory
@@ -22,6 +24,7 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -79,6 +82,7 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         engine = DepthEngine(applicationContext)
         renderer = WireRenderer(resources.displayMetrics.density)
+        window.setDecorFitsSystemWindows(false)
         buildScreen()
         hideSystemBars()
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, null)
@@ -227,6 +231,7 @@ class MainActivity : ComponentActivity() {
         val name = if (engine.usingNpu) "高精度(NPU)" else "軽量(CPU)"
         var text = "%.1f fps  AI %d ms\n%s".format(fps, aiMs, name)
         if (engine.note.isNotEmpty()) text += "\n" + engine.note
+        if (engine.report.isNotEmpty()) text += "\n▶ タップで全文をコピー"
         showInfo(text)
     }
 
@@ -263,8 +268,15 @@ class MainActivity : ComponentActivity() {
         info.background = rounded(0xCC0A1018.toInt())
         info.setPadding(dp(10), dp(6), dp(10), dp(6))
         info.maxWidth = dp(230)
+        info.setOnClickListener { copyReport() }
 
         panel = buildPanel()
+        // 戻るボタンなどが出たときに重ならないよう、その分の余白を空ける
+        panel.setOnApplyWindowInsetsListener { view, insets ->
+            val bars = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+            view.setPadding(dp(6) + bars.left, dp(6), dp(6) + bars.right, dp(10) + bars.bottom)
+            insets
+        }
         panel.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
             renderer.bottomSpace = bottom - top
             glView.requestRender()
@@ -278,6 +290,15 @@ class MainActivity : ComponentActivity() {
         root.addView(info, infoPlace)
         root.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
+    }
+
+    /** NPUを使えなかった理由の全文を、クリップボードへ入れる。 */
+    private fun copyReport() {
+        val report = engine.report
+        if (report.isEmpty()) return
+        val clipboard = getSystemService(ClipboardManager::class.java)
+        clipboard.setPrimaryClip(ClipData.newPlainText("realtime3D", report))
+        Toast.makeText(this, "エラー全文をコピーしました", Toast.LENGTH_SHORT).show()
     }
 
     private fun buildPanel(): View {

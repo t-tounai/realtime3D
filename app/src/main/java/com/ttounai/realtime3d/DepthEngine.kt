@@ -20,6 +20,9 @@ class DepthEngine(private val context: Context) {
         const val SIZE = 518
         /** NPU版がこれより遅ければ、NPUで動いていないとみなす。 */
         private const val TOO_SLOW_MS = 600L
+        private const val NPU_NAME = "QNNExecutionProvider"
+        /** NPU用ライブラリの登録は、アプリの起動ごとに1回だけ行う。 */
+        private var npuRegistered = false
     }
 
     private val env = OrtEnvironment.getEnvironment()
@@ -33,12 +36,19 @@ class DepthEngine(private val context: Context) {
     var note = ""
         private set
 
+    /** コピー用の詳しい記録。NPUを使えたときは空。 */
+    var report = ""
+        private set
+    /** 版ごとに別の印にして、更新後はもう一度NPUを試す。 */
+    private val tryingKey = "npuTrying" + appVersion()
+
     /** まずNPU版を試し、だめなら軽量版に切り替える。 */
     fun openAuto() {
         // 前回、NPUの準備中にアプリが落ちていたら、繰り返さないように軽量版で始める
-        if (prefs.getBoolean("npuTrying", false)) {
+        if (prefs.getBoolean(tryingKey, false)) {
             openLite()
             note = "前回NPUの準備が途中で終わったため軽量版"
+            report = makeReport(note)
             return
         }
         openNpu()
@@ -47,7 +57,8 @@ class DepthEngine(private val context: Context) {
     fun openNpu() {
         close()
         note = ""
-        prefs.edit().putBoolean("npuTrying", true).commit()
+        report = ""
+        prefs.edit().putBoolean(tryingKey, true).commit()
         try {
             session = createNpuSession()
             usingNpu = true
@@ -67,14 +78,16 @@ class DepthEngine(private val context: Context) {
                 if (file.name.endsWith("_ctx.onnx")) file.delete()
             }
             openLite()
-            note = "NPU不可: " + reason.take(120)
+            note = "NPU不可: " + reason.take(70)
+            report = makeReport(reason)
         }
-        prefs.edit().putBoolean("npuTrying", false).commit()
+        prefs.edit().putBoolean(tryingKey, false).commit()
     }
 
     fun openLite() {
         close()
         note = ""
+        report = ""
         val options = OrtSession.SessionOptions()
         options.setIntraOpNumThreads(4)
         session = env.createSession(assetFile("depth_lite.onnx").path, options)
@@ -182,10 +195,18 @@ class DepthEngine(private val context: Context) {
     }
 
     private fun npuOptions(): OrtSession.SessionOptions {
+        val libraryDir = context.applicationInfo.nativeLibraryDir
+        if (!npuRegistered) {
+            env.registerExecutionProviderLibrary(NPU_NAME, libraryDir + "/libonnxruntime_providers_qnn.so")
+            npuRegistered = true
+        }
+        val devices = env.epDevices.filter { it.epName == NPU_NAME }
+        if (devices.isEmpty()) throw IllegalStateException("NPUが見つからない")
         val options = OrtSession.SessionOptions()
-        options.addQnn(
+        options.addExecutionProvider(
+            devices.take(1),
             mapOf(
-                "backend_path" to "libQnnHtp.so",
+                "backend_path" to libraryDir + "/libQnnHtp.so",
                 "htp_performance_mode" to "sustained_high_performance",
                 "htp_graph_finalization_optimization_mode" to "3",
                 "offload_graph_io_quantization" to "1"
@@ -208,6 +229,27 @@ class DepthEngine(private val context: Context) {
             temporary.renameTo(file)
         }
         return file
+    }
+
+    /** 失敗の理由、機種、このアプリが出したログをまとめる。 */
+    private fun makeReport(reason: String): String {
+        var log = ""
+        try {
+            val process = ProcessBuilder(
+                "logcat", "-d", "-v", "time", "-t", "3000", "--pid=" + android.os.Process.myPid()
+            ).redirectErrorStream(true).start()
+            val lines = process.inputStream.bufferedReader().readLines()
+            val words = listOf("onnxruntime", "qnn", "dsp", "realtime3d", "linker")
+            log = lines.filter { line -> words.any { line.contains(it, ignoreCase = true) } }
+                .takeLast(150)
+                .joinToString("\n") { it.take(600) }
+        } catch (e: Exception) {
+            log = "ログを読めない: " + e.message
+        }
+        return "realtime3D build " + appVersion() + "\n" +
+            android.os.Build.MODEL + " / " + android.os.Build.SOC_MODEL +
+            " / Android " + android.os.Build.VERSION.RELEASE + "\n" +
+            reason + "\n--- log ---\n" + log
     }
 
     private fun appVersion(): Long {

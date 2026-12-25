@@ -22,7 +22,7 @@
 
 ## AIモデル
 Depth Anything V2 Small (Apache-2.0)。`tools/prepare_models.py` がビルド時に取得して同梱する。gitには入れない。
-- `depth_npu.onnx`: Qualcomm版 w8a16、518x518。ONNX Runtime + QNN。エミュレーターでは動かせないので実機で確認する
+- `depth_npu.onnx`: Qualcomm版 w8a16、518x518。ONNX Runtime 1.30 + Qualcomm製プラグイン(com.qualcomm.qti:onnxruntime-android-qnn)。旧方式(Microsoft版AAR 1.29 + QNN 2.42)はResizeが対応外になりG07で動かなかった。エミュレーターでは動かせないので実機で確認する
 - `depth_lite.onnx`: 8bit軽量版、252x196。CPU用
 - 出力は「近いほど大きい」相対値で、実寸の距離ではない
 

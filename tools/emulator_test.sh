@@ -9,9 +9,9 @@ shot() { adb exec-out screencap -p > shots/$1.png; }
 # 映像が常に動いていて画面部品を探せないため、pixel_6での座標を直接押す
 tap() {
   case $1 in
-    表示) xy="190 1976" ;;
-    色) xy="540 1976" ;;
-    視点) xy="190 2110" ;;
+    表示) xy="190 1850" ;;
+    色) xy="540 1850" ;;
+    視点) xy="190 1984" ;;
   esac
   adb shell input tap $xy; sleep 3
 }
