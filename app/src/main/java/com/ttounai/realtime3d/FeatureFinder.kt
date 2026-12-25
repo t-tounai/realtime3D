@@ -26,11 +26,11 @@ class FeatureFinder(private val width: Int, private val height: Int) {
         const val PATTERN = 128
         private const val LAYERS = 3
         private const val SIGMA = 1.6f
-        private const val CONTRAST = 0.0025f
+        private const val CONTRAST = 0.0035f
         private const val EDGE = 10f
         /** 1か所に集まりすぎないよう、画面を分けて数を制限する */
         private const val CELL = 80
-        private const val PER_CELL = 45
+        private const val PER_CELL = 60
     }
 
     private class Plane(val w: Int, val h: Int) {
@@ -42,11 +42,12 @@ class FeatureFinder(private val width: Int, private val height: Int) {
     )
 
     fun find(gray: ByteArray): Features {
-        var base = blur(toPlane(gray), sqrt(SIGMA * SIGMA - 0.25f))
+        // 2倍に拡大すると、細かい模様の目印が何倍も見つかる
+        var base = blur(toDoublePlane(gray), sqrt(SIGMA * SIGMA - 1f))
         val pyramid = ArrayList<Array<Plane>>()
         val points = ArrayList<Point>()
         var octave = 0
-        while (minOf(base.w, base.h) >= 32 && octave < 6) {
+        while (minOf(base.w, base.h) >= 32 && octave < 7) {
             val levels = arrayOfNulls<Plane>(LAYERS + 3)
             levels[0] = base
             val k = 2f.pow(1f / LAYERS)
@@ -69,7 +70,7 @@ class FeatureFinder(private val width: Int, private val height: Int) {
         val patterns = ArrayList<ByteArray>()
         for (point in points) {
             // 縮小した画像で見つけた点は、元の大きさに戻す
-            val scale = (1 shl point.octave).toFloat()
+            val scale = (1 shl point.octave) / 2f
             val x = (point.x + 0.5f) * scale - 0.5f
             val y = (point.y + 0.5f) * scale - 0.5f
             val cell = (y / CELL).toInt().coerceAtLeast(0) * columns + (x / CELL).toInt().coerceAtLeast(0)
@@ -88,9 +89,23 @@ class FeatureFinder(private val width: Int, private val height: Int) {
         return Features(xs.copyOf(patterns.size), ys.copyOf(patterns.size), all)
     }
 
-    private fun toPlane(gray: ByteArray): Plane {
-        val out = Plane(width, height)
-        for (i in gray.indices) out.v[i] = (gray[i].toInt() and 255) / 255f
+    /** 縦横2倍の大きさにする。間はなめらかにつなぐ。 */
+    private fun toDoublePlane(gray: ByteArray): Plane {
+        val out = Plane(width * 2, height * 2)
+        for (y in 0 until out.h) {
+            val sy = ((y - 0.5f) / 2).coerceIn(0f, height - 1.001f)
+            val iy = sy.toInt()
+            val ty = sy - iy
+            for (x in 0 until out.w) {
+                val sx = ((x - 0.5f) / 2).coerceIn(0f, width - 1.001f)
+                val ix = sx.toInt()
+                val tx = sx - ix
+                val i = iy * width + ix
+                val top = (gray[i].toInt() and 255) * (1 - tx) + (gray[i + 1].toInt() and 255) * tx
+                val bottom = (gray[i + width].toInt() and 255) * (1 - tx) + (gray[i + width + 1].toInt() and 255) * tx
+                out.v[y * out.w + x] = (top * (1 - ty) + bottom * ty) / 255f
+            }
+        }
         return out
     }
 

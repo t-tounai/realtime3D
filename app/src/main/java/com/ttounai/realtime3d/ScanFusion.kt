@@ -14,11 +14,13 @@ enum class ScanPlace(
     /** 面の前後どこまでを平均するか。コマどうしのずれより広くとる */
     val band: Float,
     val farthest: Float,
-    val lineSpacing: Float
+    val lineSpacing: Float,
+    /** これより狭い(平方m)、つながっていない切れ端は消す */
+    val smallestPiece: Float
 ) {
-    DESK("机の上", 0.005f, 0.03f, 1.6f, 0.05f),
-    ROOM("部屋", 0.02f, 0.10f, 5f, 0.2f),
-    CORRIDOR("通路", 0.025f, 0.12f, 6f, 0.25f)
+    DESK("机の上", 0.003f, 0.02f, 1.6f, 0.05f, 0.003f),
+    ROOM("部屋", 0.02f, 0.10f, 5f, 0.2f, 0.04f),
+    CORRIDOR("通路", 0.025f, 0.12f, 6f, 0.25f, 0.06f)
 }
 
 /**
@@ -27,6 +29,7 @@ enum class ScanPlace(
  * 2. AIの奥行きを、見比べで分かった距離とほかのコマに合わせて実寸に直す
  * 3. 空間を小さなマスに分け、面までの距離を全コマで平均する(TSDF)
  * 4. 平均した距離が0になる所をつないで面にする(Surface Nets)
+ * 5. 写真と食い違う面を消し、一番よく写った写真から色を付ける(ScanPainter)
  */
 class ScanFusion(
     private val allFrames: List<ScanFrame>,
@@ -43,6 +46,8 @@ class ScanFusion(
         val found = refiner.run()
         summary = refiner.summary
         for ((i, frame) in frames.withIndex()) known[frame] = found[i]
+        // 位置の分からないコマは使わない
+        frames = frames.filterIndexed { i, _ -> refiner.placed[i] }
         progress("距離を合わせています")
         fitDepths()
         val good = frames.filter { it.usable }
@@ -60,11 +65,8 @@ class ScanFusion(
         if (list.size < 8) return list
         val sorted = list.map { it.sharpness }.sorted()
         val limit = minOf(sorted[sorted.size / 2] * 0.65f, sorted[sorted.size / 4])
-        middleSharpness = maxOf(sorted[sorted.size / 2], 1e-6f)
         return list.filter { it.sharpness >= limit }
     }
-
-    private var middleSharpness = 1f
 
     /** 写真どうしの見比べで距離が分かった点 */
     private val known = HashMap<ScanFrame, List<DepthPoint>>()
@@ -106,6 +108,10 @@ class ScanFusion(
             frame.usable = fitLine(frame, referenceSamples(frame), 1000)
         }
         backupCount = backup.count { it.usable }
+        parallel(frames.size) { index ->
+            val frame = frames[index]
+            if (frame.usable && known.containsKey(frame)) for (round in 0 until 3) fitLocal(frame, knownSamples(frame))
+        }
         // となりのコマと食い違わないように、少しずつ寄せ合う
         val neighbors = frames.map { findNeighbors(it) }
         for (round in 0 until 6) {
@@ -124,7 +130,7 @@ class ScanFusion(
                         frame.scale = oldScale
                         frame.offset = oldOffset
                     }
-                    if (round >= 2) fitLocal(frame, samples)
+                    fitLocal(frame, samples)
                 }
             }
         }
@@ -158,13 +164,22 @@ class ScanFusion(
         return samples
     }
 
-    /** 外れた値の影響を弱めながら、1/距離 = scale * near + offset を求める。 */
+    /**
+     * 外れた値の影響を弱めながら、1/距離 = scale * near + offset を求める。
+     * 見本の多い背景だけに合わせると手前の物が狂うので、距離の区間ごとに重みをそろえる。
+     */
     private fun fitLine(frame: ScanFrame, samples: Samples, minimum: Int): Boolean {
         if (samples.count < minimum) return false
+        val bins = FloatArray(64)
+        val bin = IntArray(samples.count) { i ->
+            (Math.log(samples.inverse[i].toDouble()) * 6 + 32).toInt().coerceIn(0, bins.size - 1)
+        }
+        for (i in 0 until samples.count) bins[bin[i]] += samples.weight[i]
+        // 見本がごく少ない区間を、信用しすぎない
+        val floor = bins.max() * 0.1f
         var a = 0.0
         var b = 0.0
-        var limit = 0.0
-        for (round in 0 until 10) {
+        for (round in 0 until 12) {
             var sw = 0.0
             var sx = 0.0
             var sy = 0.0
@@ -172,16 +187,10 @@ class ScanFusion(
             var sxy = 0.0
             for (i in 0 until samples.count) {
                 val x = samples.near[i].toDouble()
-                // 場所ごとの補正は別に求めるので、その分を除いて比べる
-                val p = samples.pixel[i]
-                val y = samples.inverse[i] / (1.0 + frame.fixAt(p % ScanFrame.WIDTH, p / ScanFrame.WIDTH))
+                val y = samples.inverse[i].toDouble()
                 // 距離の「割合」のずれを小さくする
-                var w = samples.weight[i] / (y * y)
-                if (round > 0) {
-                    val error = abs(a * x + b - y) / y
-                    val t = error / limit
-                    w *= if (t < 1) (1 - t * t) * (1 - t * t) else 0.0
-                }
+                var w = samples.weight[i] / (y * y) / (bins[bin[i]] + floor)
+                if (round > 0) w /= maxOf(0.04, abs(a * x + b - y) / y)
                 sw += w
                 sx += w * x
                 sy += w * y
@@ -193,15 +202,12 @@ class ScanFusion(
             if (spread < 1e-9 * sxx) return false
             a = (sxy - sx * sy / sw) / spread
             b = (sy - a * sx) / sw
-            limit = maxOf(0.06, 0.5 * Math.pow(0.7, round.toDouble()))
         }
         if (a <= 0 || a.isNaN() || b.isNaN()) return false
         // 直線の近くに半分も集まらないなら、その見本は当てにならない
         var close = 0
         for (i in 0 until samples.count) {
-            val p = samples.pixel[i]
-            val y = samples.inverse[i] / (1.0 + frame.fixAt(p % ScanFrame.WIDTH, p / ScanFrame.WIDTH))
-            if (abs(a * samples.near[i] + b - y) < 0.1 * y) close++
+            if (abs(a * samples.near[i] + b - samples.inverse[i]) < 0.2 * samples.inverse[i]) close++
         }
         if (close < samples.count * 0.5) return false
         frame.scale = a.toFloat()
@@ -209,27 +215,55 @@ class ScanFusion(
         return true
     }
 
-    /** AIの奥行きは画面の場所によって少しゆがむ。残ったずれを、なめらかに直す。 */
+    /**
+     * 直線で合わせきれなかったずれを、画面の場所と奥行きの両方が近い見本から直す。
+     * 奥行きも見るので、手前の物の補正が、すぐ横に見える背景に混ざらない。
+     */
     private fun fitLocal(frame: ScanFrame, samples: Samples) {
-        val size = frame.fix.size
-        val sum = FloatArray(size)
-        val weights = FloatArray(size)
-        for (i in 0 until samples.count) {
-            val p = samples.pixel[i]
-            val x = p % ScanFrame.WIDTH
-            val y = p / ScanFrame.WIDTH
-            val now = (frame.scale * samples.near[i] + frame.offset) * (1f + frame.fixAt(x, y))
-            if (now <= 0.02f) continue
-            val error = samples.inverse[i] / now - 1f
-            if (abs(error) > 0.12f) continue
-            val cell = (y * ScanFrame.FIX_HEIGHT / ScanFrame.HEIGHT) * ScanFrame.FIX_WIDTH +
-                x * ScanFrame.FIX_WIDTH / ScanFrame.WIDTH
-            sum[cell] += error * samples.weight[i]
-            weights[cell] += samples.weight[i]
+        val old = frame.fix.copyOf()
+        frame.fix.fill(0f)
+        // 広い範囲の傾向から、狭い範囲へ
+        for (reach in floatArrayOf(4f, 2f, 1f)) {
+            var sum = FloatArray(old.size)
+            var weights = FloatArray(old.size)
+            for (i in 0 until samples.count) {
+                val p = samples.pixel[i]
+                val x = p % ScanFrame.WIDTH
+                val y = p / ScanFrame.WIDTH
+                val line = frame.scale * samples.near[i] + frame.offset
+                if (line <= 0.02f) continue
+                val error = samples.inverse[i] / line - 1f - frame.fixAt(x, y)
+                if (abs(error) > 0.6f) continue
+                val depth = (frame.nearCode(p) / 65535f * (ScanFrame.FIX_DEPTH - 1) + 0.5f).toInt()
+                val cell = (depth * ScanFrame.FIX_HEIGHT + y * ScanFrame.FIX_HEIGHT / ScanFrame.HEIGHT) *
+                    ScanFrame.FIX_WIDTH + x * ScanFrame.FIX_WIDTH / ScanFrame.WIDTH
+                val w = samples.weight[i] / (1f + abs(error) * 10f)
+                sum[cell] += w * error
+                weights[cell] += w
+            }
+            for (axis in 0..2) {
+                sum = spread(sum, axis, reach)
+                weights = spread(weights, axis, reach)
+            }
+            for (i in sum.indices) frame.fix[i] += sum[i] / (weights[i] + 0.3f)
         }
-        for (i in 0 until size) {
-            frame.fix[i] = (frame.fix[i] * 0.97f + 0.4f * sum[i] / (weights[i] + 15f)).coerceIn(-0.12f, 0.12f)
+        for (i in old.indices) frame.fix[i] = ((frame.fix[i] + old[i]) / 2).coerceIn(-0.5f, 0.8f)
+    }
+
+    /** 補正のマスの値を、となりのマスへなめらかに広げる。 */
+    private fun spread(values: FloatArray, axis: Int, reach: Float): FloatArray {
+        val size = intArrayOf(ScanFrame.FIX_WIDTH, ScanFrame.FIX_HEIGHT, ScanFrame.FIX_DEPTH)[axis]
+        val step = intArrayOf(1, ScanFrame.FIX_WIDTH, ScanFrame.FIX_WIDTH * ScanFrame.FIX_HEIGHT)[axis]
+        // 奥行きの向きは狭くして、手前と奥を混ぜない
+        val sigma = if (axis == 2) reach * 0.6f else reach
+        val far = (sigma * 2.5f).toInt() + 1
+        val kernel = FloatArray(far + 1) { Math.exp(-0.5 * it * it / (sigma * sigma)).toFloat() }
+        val out = FloatArray(values.size)
+        for (i in values.indices) {
+            val at = i / step % size
+            for (d in maxOf(-far, -at)..minOf(far, size - 1 - at)) out[i] += values[i + d * step] * kernel[abs(d)]
         }
+        return out
     }
 
     /** 同じ場所を見ていそうなコマを、近い順と間をあけた順で選ぶ。 */
@@ -284,7 +318,7 @@ class ScanFusion(
                 }
             }
         }
-        // ARCoreの見本2に対し、となりのコマの合計を3の割合にする
+        // 写真で測った見本2に対し、となりのコマの合計を3の割合にする
         var own = 0f
         for (i in 0 until first) own += samples.weight[i]
         val added = samples.count - first
@@ -300,8 +334,6 @@ class ScanFusion(
         val distance = FloatArray(512)
         val weight = FloatArray(512)
         val seen = ByteArray(512)
-        val color = ByteArray(1536)
-        val colorWeight = FloatArray(512)
         var point: IntArray? = null
     }
 
@@ -375,7 +407,6 @@ class ScanFusion(
 
     private fun updateBlock(block: Block, frame: ScanFrame, depth: FloatArray) {
         val m = frame.pose
-        val sharp = frame.sharpness / middleSharpness
         for (i in 0 until 512) {
             val dx = (block.x * 8 + (i and 7)) * voxel - m[12]
             val dy = (block.y * 8 + (i shr 3 and 7)) * voxel - m[13]
@@ -399,20 +430,6 @@ class ScanFusion(
             block.distance[i] += (value - block.distance[i]) * t
             block.weight[i] = total
             if (block.seen[i] < 100) block.seen[i]++
-            if (abs(front) < band * 0.75f) {
-                // 色は平均するとぼやけるので、近くて鮮明なコマの色をほぼそのまま使う
-                val quality = minOf(4f, sharp / (0.3f + surface))
-                val power = quality * quality * quality * quality
-                val strong = power * power + 1e-9f
-                val colorTotal = block.colorWeight[i] + strong
-                val mix = strong / colorTotal
-                block.colorWeight[i] = colorTotal
-                for (c in 0..2) {
-                    val old = block.color[i * 3 + c].toInt() and 255
-                    val new = frame.color[p * 3 + c].toInt() and 255
-                    block.color[i * 3 + c] = (old + (new - old) * mix + 0.5f).toInt().toByte()
-                }
-            }
         }
     }
 
@@ -438,7 +455,6 @@ class ScanFusion(
         // 1コマにしか映っていない所は、ずれが混ざりやすいので使わない
         val minimum = if (good.size >= 6) 2 else 1
         val positions = FloatList()
-        val colors = ByteList()
         val list = blocks.values.toTypedArray()
 
         // 面が通るマスごとに点を1つ置く
@@ -458,7 +474,6 @@ class ScanFusion(
                 positions.add((block.x * 8 + x + found[0]) * voxel)
                 positions.add((block.y * 8 + y + found[1]) * voxel)
                 positions.add((block.z * 8 + z + found[2]) * voxel)
-                for (c in 0..2) colors.add(block.color[i * 3 + c])
             }
         }
 
@@ -506,7 +521,13 @@ class ScanFusion(
 
         val viewFrom = FloatArray(3)
         for (frame in good) for (c in 0..2) viewFrom[c] += frame.pose[12 + c] / good.size
-        return tidy(positions.toArray(), colors.toArray(), triangles.toArray(), viewFrom)
+        val points = positions.toArray()
+        val painter = ScanPainter(good, place)
+        val sure = painter.removeWrong(points, triangles.toArray())
+        val mesh = tidy(points, sure, viewFrom)
+        progress("色を付けています")
+        painter.paint(mesh)
+        return mesh
     }
 
     private val found = FloatArray(3)
@@ -546,7 +567,7 @@ class ScanFusion(
     }
 
     /** 小さな切れ端を取り除き、少しなめらかにして、面の向きを求める。 */
-    private fun tidy(positions: FloatArray, colors: ByteArray, triangles: IntArray, viewFrom: FloatArray): ScanMesh {
+    private fun tidy(positions: FloatArray, triangles: IntArray, viewFrom: FloatArray): ScanMesh {
         val count = positions.size / 3
         val parent = IntArray(count) { it }
         fun root(start: Int): Int {
@@ -565,23 +586,21 @@ class ScanFusion(
         val sizes = IntArray(count)
         for (i in 0 until count) sizes[root(i)]++
 
+        // 1マスに約1点なので、点の数はほぼ広さに比例する
+        val smallest = maxOf(100, (place.smallestPiece / (voxel * voxel)).toInt())
         val renamed = IntArray(count) { -1 }
         var kept = 0
         for (i in 0 until count) {
-            if (sizes[root(i)] >= 100) {
+            if (sizes[root(i)] >= smallest) {
                 renamed[i] = kept
                 kept++
             }
         }
         if (kept == 0) throw IllegalStateException("面を作れませんでした。もう少し近くで、ゆっくり撮ってください")
         var p = FloatArray(kept * 3)
-        val c = ByteArray(kept * 3)
         for (i in 0 until count) {
             if (renamed[i] < 0) continue
-            for (k in 0..2) {
-                p[renamed[i] * 3 + k] = positions[i * 3 + k]
-                c[renamed[i] * 3 + k] = colors[i * 3 + k]
-            }
+            for (k in 0..2) p[renamed[i] * 3 + k] = positions[i * 3 + k]
         }
         val t = IntList()
         for (i in triangles.indices step 3) {
@@ -618,7 +637,7 @@ class ScanFusion(
             )
             if (length > 0f) for (k in 0..2) normals[i + k] /= length
         }
-        return ScanMesh(p, normals, c, index, place.lineSpacing, viewFrom)
+        return ScanMesh(p, normals, ByteArray(p.size), index, place.lineSpacing, viewFrom)
     }
 
     private fun smooth(p: FloatArray, index: IntArray): FloatArray {
@@ -649,8 +668,8 @@ class ScanFusion(
     }
 
     companion object {
-        /** メモリを使いすぎないための上限(1つ約8KB) */
-        private const val MAX_BLOCKS = 30000
+        /** メモリを使いすぎないための上限(1つ約5KB) */
+        private const val MAX_BLOCKS = 50000
     }
 }
 
@@ -678,16 +697,4 @@ private class IntList {
     }
 
     fun toArray(): IntArray = data.copyOf(size)
-}
-
-private class ByteList {
-    private var data = ByteArray(4096)
-    private var size = 0
-
-    fun add(value: Byte) {
-        if (size == data.size) data = data.copyOf(size * 2)
-        data[size++] = value
-    }
-
-    fun toArray(): ByteArray = data.copyOf(size)
 }

@@ -196,7 +196,31 @@ class ScanFusionTest {
 
     @Test
     fun deskIsRebuiltWithoutDoubleSurfaces() {
-        val frames = List(50) { i -> makeFrame(i * 0.125f, 0.45f + 0.15f * sin(i * 0.4f)) }
+        rebuild(makeFrames(50))
+    }
+
+    /** 乗り物の中のように、途中までARCoreの位置と向きが大きく狂っていても、写真から直せるか。 */
+    @Test
+    fun deskIsRebuiltWhenArCoreJumps() {
+        val frames = makeFrames(40)
+        for (i in 0 until 12) {
+            frames[i].pose[12] += 11f - i * 0.5f
+            frames[i].pose[13] += 0.05f * i
+            // 上下の軸のまわりに約6度
+            for (k in 0..8 step 4) {
+                val x = frames[i].pose[k]
+                val z = frames[i].pose[k + 2]
+                frames[i].pose[k] = x * cos(0.1f) + z * sin(0.1f)
+                frames[i].pose[k + 2] = z * cos(0.1f) - x * sin(0.1f)
+            }
+        }
+        rebuild(frames)
+        assertTrue(frames.count { it.usable } >= 36)
+    }
+
+    private fun makeFrames(count: Int) = List(count) { i -> makeFrame(i * 0.125f, 0.45f + 0.15f * sin(i * 0.4f)) }
+
+    private fun rebuild(frames: List<ScanFrame>) {
         val start = System.nanoTime()
         val fusion = ScanFusion(frames, ScanPlace.DESK) { text ->
             if (!text.startsWith("合成")) println("%5.1f秒 %s".format((System.nanoTime() - start) / 1e9, text))

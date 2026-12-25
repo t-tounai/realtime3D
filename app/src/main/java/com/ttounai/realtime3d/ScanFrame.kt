@@ -29,9 +29,10 @@ class ScanFrame(
         const val GRAY_HEIGHT = 480
         const val REF_WIDTH = 128
         const val REF_HEIGHT = 96
-        /** 場所ごとの細かい補正の数 */
-        const val FIX_WIDTH = 8
-        const val FIX_HEIGHT = 6
+        /** 細かい補正の数。画面の横・縦と、奥行きの向き */
+        const val FIX_WIDTH = 16
+        const val FIX_HEIGHT = 12
+        const val FIX_DEPTH = 16
 
         /**
          * 1点となりとの差が、4点となりとの差に比べてどれだけ残っているか。
@@ -80,10 +81,10 @@ class ScanFrame(
 
     fun nearAt(index: Int): Float = nearLow + nearCode(index) * nearStep
 
-    // 1 / 距離 = (scale * near + offset) * (場所ごとの補正)
+    // 1 / 距離 = (scale * near + offset) * (1 + 細かい補正)
     var scale = 0f
     var offset = 0f
-    val fix = FloatArray(FIX_WIDTH * FIX_HEIGHT)
+    val fix = FloatArray(FIX_WIDTH * FIX_HEIGHT * FIX_DEPTH)
     var usable = false
 
     /** 画素の間の位置(画素の中央が0.5)での値 */
@@ -106,16 +107,22 @@ class ScanFrame(
         return if (inverse > 0.02f) 1f / inverse else 0f
     }
 
+    /** 画面の場所と奥行きの両方が近い補正を、なめらかにつなぐ。手前の物と奥の物では別の値になる。 */
     fun fixAt(x: Int, y: Int): Float {
         val fx = ((x + 0.5f) / WIDTH * FIX_WIDTH - 0.5f).coerceIn(0f, FIX_WIDTH - 1.001f)
         val fy = ((y + 0.5f) / HEIGHT * FIX_HEIGHT - 0.5f).coerceIn(0f, FIX_HEIGHT - 1.001f)
+        val fz = (nearCode(y * WIDTH + x) / 65535f * (FIX_DEPTH - 1)).coerceIn(0f, FIX_DEPTH - 1.001f)
         val ix = fx.toInt()
         val iy = fy.toInt()
-        val tx = fx - ix
-        val ty = fy - iy
-        val i = iy * FIX_WIDTH + ix
-        val top = fix[i] * (1 - tx) + fix[i + 1] * tx
-        val bottom = fix[i + FIX_WIDTH] * (1 - tx) + fix[i + FIX_WIDTH + 1] * tx
-        return top * (1 - ty) + bottom * ty
+        val iz = fz.toInt()
+        var sum = 0f
+        for (n in 0..7) {
+            val right = n and 1
+            val below = n shr 1 and 1
+            val deeper = n shr 2
+            val weight = abs(1 - right - (fx - ix)) * abs(1 - below - (fy - iy)) * abs(1 - deeper - (fz - iz))
+            sum += weight * fix[((iz + deeper) * FIX_HEIGHT + iy + below) * FIX_WIDTH + ix + right]
+        }
+        return sum
     }
 }
