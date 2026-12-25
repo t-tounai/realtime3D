@@ -18,7 +18,12 @@
 | DepthEngine | AI深度推定。NPU版を試し、だめなら軽量版(CPU)に切り替える |
 | DepthStabilizer | 基準合わせと時間方向のならし(線の揺れ対策) |
 | DepthMesh | 奥行き → 面・線・輪郭。手前と奥の境目は切り離す |
-| WireRenderer | OpenGL ES 3.0での描画 |
+| WireRenderer | OpenGL ES 3.0での描画(リアルタイム表示) |
+| RecordActivity | 「記録して合成」の画面。準備 → 記録 → 合成 → 表示 |
+| ArRecorder | ARCoreの位置と奥行きを使い、10cmか10度動くごとに1コマ残す(最大100) |
+| ScanFrame / ScanFusion | コマの距離合わせ(実寸化)、TSDFでの合成、面づくり。Androidに依存しない |
+| ScanMesh / ScanRenderer | 合成結果の保存形式(.r3d)と描画 |
+| ScreenParts | 2つの画面で共通の部品 |
 
 ## AIモデル
 Depth Anything V2 Small (Apache-2.0)。`tools/prepare_models.py` がビルド時に取得して同梱する。gitには入れない。
@@ -28,6 +33,12 @@ Depth Anything V2 Small (Apache-2.0)。`tools/prepare_models.py` がビルド時
 
 ## 動作確認
 `files/test.jpg` を置くと、カメラの代わりにその写真を使う(`tools/emulator_test.sh` を参照)。
+
+合成の計算は `ScanFusionTest`(計算で作った机)でビルド時に確かめる。ARCoreはエミュレーターでは動かないので実機で確認する。
+
+## 記録と合成の範囲
+今は机の上・部屋・通路を歩いて撮るテスト段階。GPS、走行中の記録、動く物の除去、位置ずれの自動補正は未対応(次の段階で検討)。
+結果は端末内の `files/scans` に新しい順で10件まで残す。外部には送らない。
 
 ## 経緯
 ブラウザ版(t-tounai/FirstTest の camera3)は、線が絶えず動く・情報が分かりにくい・正面からだと平らな網に見える、が課題だった。
