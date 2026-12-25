@@ -1,5 +1,7 @@
 package com.ttounai.realtime3d
 
+import kotlin.math.abs
+
 /**
  * 記録した1コマ。座標はカメラの画像そのまま(回転前)の向き。
  * pose: カメラ座標 → 部屋の座標 への変換(4x4、列ごとの並び)。カメラは -Z を向く。
@@ -11,20 +13,68 @@ class ScanFrame(
     val centerY: Float,
     val pose: FloatArray,
     /** AIの奥行き。近いほど大きい相対値 */
-    val near: FloatArray,
+    near: FloatArray,
     val color: ByteArray,
     /** ARCoreの奥行き(m)。0 は不明 */
-    val reference: FloatArray
+    val reference: FloatArray,
+    /** 画像の鮮明さ。ぶれるほど小さい */
+    val sharpness: Float
 ) {
     companion object {
-        const val WIDTH = 256
-        const val HEIGHT = 192
-        const val REF_WIDTH = 64
-        const val REF_HEIGHT = 48
+        const val WIDTH = 512
+        const val HEIGHT = 384
+        const val REF_WIDTH = 128
+        const val REF_HEIGHT = 96
         /** 場所ごとの細かい補正の数 */
         const val FIX_WIDTH = 8
         const val FIX_HEIGHT = 6
+
+        /**
+         * 1点となりとの差が、4点となりとの差に比べてどれだけ残っているか。
+         * ぶれると細かい差だけが減るので、映っている物の違いに左右されにくい。
+         * 横と縦のうち、ぶれている方向(小さいほう)の値を返す。
+         */
+        fun measureSharpness(rgba: ByteArray, width: Int, height: Int): Float {
+            val row = width * 4
+            var result = Float.MAX_VALUE
+            for (step in intArrayOf(4, row)) {
+                var small = 0L
+                var large = 0L
+                for (y in 4 until height - 4 step 3) {
+                    for (x in 4 until width - 4 step 3) {
+                        // 緑は明るさに最も近い
+                        val i = y * row + x * 4 + 1
+                        small += abs((rgba[i + step].toInt() and 255) - (rgba[i - step].toInt() and 255))
+                        large += abs((rgba[i + step * 4].toInt() and 255) - (rgba[i - step * 4].toInt() and 255))
+                    }
+                }
+                if (large > 0) result = minOf(result, small.toFloat() / large)
+            }
+            return if (result == Float.MAX_VALUE) 0f else result
+        }
     }
+
+    // メモリを減らすため、奥行きは16ビットの整数で持つ
+    val nearLow: Float
+    val nearStep: Float
+    private val nearCodes: ShortArray
+
+    init {
+        var low = Float.MAX_VALUE
+        var high = -Float.MAX_VALUE
+        for (value in near) {
+            if (value < low) low = value
+            if (value > high) high = value
+        }
+        nearLow = low
+        nearStep = maxOf((high - low) / 65535f, 1e-9f)
+        nearCodes = ShortArray(near.size) { ((near[it] - nearLow) / nearStep + 0.5f).toInt().coerceIn(0, 65535).toShort() }
+    }
+
+    /** 0〜65535。nearLow + 値 * nearStep で元に戻る */
+    fun nearCode(index: Int): Int = nearCodes[index].toInt() and 0xFFFF
+
+    fun nearAt(index: Int): Float = nearLow + nearCode(index) * nearStep
 
     // 1 / 距離 = (scale * near + offset) * (場所ごとの補正)
     var scale = 0f
@@ -34,7 +84,7 @@ class ScanFrame(
 
     /** 距離(m)。求められないときは 0 */
     fun depthAt(x: Int, y: Int): Float {
-        val inverse = (scale * near[y * WIDTH + x] + offset) * (1f + fixAt(x, y))
+        val inverse = (scale * nearAt(y * WIDTH + x) + offset) * (1f + fixAt(x, y))
         return if (inverse > 0.02f) 1f / inverse else 0f
     }
 

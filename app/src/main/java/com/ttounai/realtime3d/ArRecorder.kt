@@ -3,8 +3,10 @@ package com.ttounai.realtime3d
 import android.media.Image
 import com.google.ar.core.Coordinates2d
 import com.google.ar.core.Frame
+import com.google.ar.core.ImageMetadata
 import com.google.ar.core.TrackingState
 import com.google.ar.core.exceptions.NotYetAvailableException
+import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.acos
@@ -20,6 +22,10 @@ class ArRecorder(
         const val MAX_FRAMES = 100
         private const val MOVE = 0.10f
         private const val TURN_DEGREES = 10f
+        /** 露光中に像が動いた量(画素)。これを超えるコマは、止まるまで待つ */
+        private const val BLUR_LIMIT = 2.5f
+        /** 待っている間に離れすぎたとき、ここまでは許す */
+        private const val BLUR_LIMIT_LATE = 6f
     }
 
     @Volatile var recording = false
@@ -31,12 +37,47 @@ class ArRecorder(
     private val reader = FrameReader()
     private val busy = AtomicBoolean(false)
     private var lastPose: FloatArray? = null
+    private var previousPose: FloatArray? = null
+    private var previousTime = 0L
+    private var usualDepth = 0.7f
 
-    fun start() {
+    /** 動きが速く、鮮明なコマを待っている間は true */
+    @Volatile var tooFast = false
+        private set
+
+    /** 生データの書き出し先。worker スレッドだけが触る */
+    private var record: ScanRecord? = null
+
+    /** file: 生データの保存先、header: 記録全体の情報(JSONの項目) */
+    fun start(file: File, header: String) {
         lastPose = null
+        previousPose = null
+        tooFast = false
         frameCount = 0
-        worker.execute { frames.clear() }
+        worker.execute {
+            cancelRecord()
+            frames.clear()
+            try {
+                record = ScanRecord(file, header)
+            } catch (e: Exception) {
+                onError(e)
+            }
+        }
         recording = true
+    }
+
+    /** worker スレッドから呼ぶ。生データを書き終える。 */
+    fun finishRecord() {
+        val current = record
+        record = null
+        if (current != null) current.finish()
+    }
+
+    /** worker スレッドから呼ぶ。生データを捨てる。 */
+    fun cancelRecord() {
+        val current = record
+        record = null
+        if (current != null) current.cancel()
     }
 
     /** 描画スレッドから毎コマ呼ばれる。rotation: 映像を正しい向きにする回転角 */
@@ -46,8 +87,18 @@ class ArRecorder(
         if (camera.trackingState != TrackingState.TRACKING) return
         val pose = FloatArray(16)
         camera.pose.toMatrix(pose, 0)
+        val blur = measureBlur(frame, pose)
         val last = lastPose
-        if (last != null && !movedEnough(last, pose)) return
+        if (last != null && !movedEnough(last, pose, 1f)) {
+            tooFast = false
+            return
+        }
+        // 必要な量だけ動いたら、ぶれの少ない瞬間を待って残す
+        val late = last != null && movedEnough(last, pose, 2f)
+        if (blur > (if (late) BLUR_LIMIT_LATE else BLUR_LIMIT)) {
+            tooFast = true
+            return
+        }
         if (!busy.compareAndSet(false, true)) return
 
         var image: Image? = null
@@ -67,17 +118,22 @@ class ArRecorder(
             val focal = intrinsics.focalLength
             val center = intrinsics.principalPoint
             lastPose = pose
+            tooFast = false
+            usualDepth = middleOf(reference)
+            val time = frame.timestamp
             worker.execute {
                 try {
                     val depth = engine.run(reader.rgb, reader.portrait)
                     if (recording) {
-                        frames.add(
-                            ScanFrame(
-                                focal[0] * sx, focal[1] * sy, center[0] * sx, center[1] * sy, pose,
-                                toSensorDepth(depth, rotation), toSensorColor(reader.rgb, rotation), reference
-                            )
+                        val made = ScanFrame(
+                            focal[0] * sx, focal[1] * sy, center[0] * sx, center[1] * sy, pose,
+                            toSensorDepth(depth, rotation),
+                            reader.sensorColor(ScanFrame.WIDTH, ScanFrame.HEIGHT),
+                            reference, reader.sharpness()
                         )
+                        frames.add(made)
                         frameCount = frames.size
+                        saveRecord(made, "\"rotation\":$rotation,\"time\":$time,\"blur\":$blur")
                     }
                 } catch (e: Throwable) {
                     onError(e)
@@ -95,16 +151,64 @@ class ArRecorder(
         }
     }
 
-    private fun movedEnough(a: FloatArray, b: FloatArray): Boolean {
+    /** 生データを書けなくても(空き容量不足など)、記録と合成は続ける。 */
+    private fun saveRecord(frame: ScanFrame, extra: String) {
+        val current = record ?: return
+        try {
+            current.add(frame, reader.jpeg(), extra)
+        } catch (e: Exception) {
+            cancelRecord()
+            onError(e)
+        }
+    }
+
+    /** 直前のコマからの動きと露光時間から、像が何画素ぶれるかを見積もる。 */
+    private fun measureBlur(frame: Frame, pose: FloatArray): Float {
+        val before = previousPose
+        val seconds = (frame.timestamp - previousTime) / 1e9f
+        previousPose = pose
+        previousTime = frame.timestamp
+        if (before == null || seconds <= 0f || seconds > 0.3f) return 0f
+        val exposure = try {
+            frame.imageMetadata.getLong(ImageMetadata.SENSOR_EXPOSURE_TIME) / 1e9f
+        } catch (e: Exception) {
+            1f / 50f
+        }
+        val focal = frame.camera.imageIntrinsics.focalLength[0]
+        // 画面中央と上下左右の5点が、どれだけ動いて見えるか
+        var sum = 0f
+        for (n in 0..4) {
+            val x = (if (n == 1) -0.35f else if (n == 2) 0.35f else 0f) * usualDepth
+            val y = (if (n == 3) -0.25f else if (n == 4) 0.25f else 0f) * usualDepth
+            val z = -usualDepth
+            val dx = before[0] * x + before[4] * y + before[8] * z + before[12] - pose[12]
+            val dy = before[1] * x + before[5] * y + before[9] * z + before[13] - pose[13]
+            val dz = before[2] * x + before[6] * y + before[10] * z + before[14] - pose[14]
+            val ahead = -(pose[8] * dx + pose[9] * dy + pose[10] * dz)
+            if (ahead < 0.05f) return 100f
+            val u = (pose[0] * dx + pose[1] * dy + pose[2] * dz) / ahead - x / usualDepth
+            val v = (pose[4] * dx + pose[5] * dy + pose[6] * dz) / ahead - y / usualDepth
+            sum += sqrt(u * u + v * v)
+        }
+        return sum / 5 * focal / seconds * minOf(exposure, seconds)
+    }
+
+    private fun middleOf(reference: FloatArray): Float {
+        val valid = reference.filter { it > 0f }.sorted()
+        return if (valid.isEmpty()) usualDepth else valid[valid.size / 2].coerceIn(0.2f, 5f)
+    }
+
+    /** times: 基準の何倍動いたら「動いた」とみなすか */
+    private fun movedEnough(a: FloatArray, b: FloatArray, times: Float): Boolean {
         val x = a[12] - b[12]
         val y = a[13] - b[13]
         val z = a[14] - b[14]
-        if (sqrt(x * x + y * y + z * z) > MOVE) return true
+        if (sqrt(x * x + y * y + z * z) > MOVE * times) return true
         // 回転の大きさは、回転行列どうしの積の対角の和から求まる
         var trace = 0f
         for (i in intArrayOf(0, 1, 2, 4, 5, 6, 8, 9, 10)) trace += a[i] * b[i]
         val angle = Math.toDegrees(acos(((trace - 1) / 2).coerceIn(-1f, 1f).toDouble()))
-        return angle > TURN_DEGREES
+        return angle > TURN_DEGREES * times
     }
 
     /** ARCoreの奥行き(mm)を、カメラ画像の向きの粗い格子に並べ直す。 */
@@ -144,44 +248,40 @@ class ArRecorder(
                     valid++
                 }
             }
-            return if (valid >= 250) out else null
+            return if (valid >= 1000) out else null
         } finally {
             image.close()
         }
     }
 
-    /** カメラ画像上の位置(0〜1)が、正しい向きに直した画像のどこにあたるか。 */
-    private inline fun uprightIndex(x: Int, y: Int, width: Int, height: Int, rotation: Int): Int {
-        val su = (x + 0.5f) / ScanFrame.WIDTH
-        val sv = (y + 0.5f) / ScanFrame.HEIGHT
-        val u: Float
-        val v: Float
-        when (rotation) {
-            90 -> { u = 1f - sv; v = su }
-            180 -> { u = 1f - su; v = 1f - sv }
-            270 -> { u = sv; v = 1f - su }
-            else -> { u = su; v = sv }
-        }
-        val px = (u * width).toInt().coerceIn(0, width - 1)
-        val py = (v * height).toInt().coerceIn(0, height - 1)
-        return py * width + px
-    }
-
+    /** AIの奥行き(正しい向き)を、カメラ画像(回転前)の向きに戻す。間の値はなめらかにつなぐ。 */
     private fun toSensorDepth(depth: DepthResult, rotation: Int): FloatArray {
         val w = ScanFrame.WIDTH
         val h = ScanFrame.HEIGHT
-        return FloatArray(w * h) { i ->
-            depth.values[uprightIndex(i % w, i / w, depth.width, depth.height, rotation)]
-        }
-    }
-
-    private fun toSensorColor(rgb: ByteArray, rotation: Int): ByteArray {
-        val w = ScanFrame.WIDTH
-        val h = ScanFrame.HEIGHT
-        val out = ByteArray(w * h * 3)
-        for (i in 0 until w * h) {
-            val p = uprightIndex(i % w, i / w, DepthEngine.SIZE, DepthEngine.SIZE, rotation)
-            for (c in 0..2) out[i * 3 + c] = rgb[p * 3 + c]
+        val out = FloatArray(w * h)
+        for (y in 0 until h) {
+            val sv = (y + 0.5f) / h
+            for (x in 0 until w) {
+                val su = (x + 0.5f) / w
+                val u: Float
+                val v: Float
+                when (rotation) {
+                    90 -> { u = 1f - sv; v = su }
+                    180 -> { u = 1f - su; v = 1f - sv }
+                    270 -> { u = sv; v = 1f - su }
+                    else -> { u = su; v = sv }
+                }
+                val px = (u * depth.width - 0.5f).coerceIn(0f, depth.width - 1.001f)
+                val py = (v * depth.height - 0.5f).coerceIn(0f, depth.height - 1.001f)
+                val ix = px.toInt()
+                val iy = py.toInt()
+                val tx = px - ix
+                val ty = py - iy
+                val i = iy * depth.width + ix
+                val top = depth.values[i] * (1 - tx) + depth.values[i + 1] * tx
+                val bottom = depth.values[i + depth.width] * (1 - tx) + depth.values[i + depth.width + 1] * tx
+                out[y * w + x] = top * (1 - ty) + bottom * ty
+            }
         }
         return out
     }

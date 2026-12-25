@@ -89,7 +89,7 @@ class ScanFusionTest {
         val offset = 0.4f * random.nextFloat()
         val phase = random.nextFloat() * 6f
         val near = FloatArray(w * h) { i ->
-            val bend = 1f + 0.03f * sin(phase + (i % w) * 0.02f) * cos((i / w) * 0.02f)
+            val bend = 1f + 0.03f * sin(phase + (i % w) * 0.01f) * cos((i / w) * 0.01f)
             (bend / truth[i] - offset) / scale + 0.004f * random.nextGaussian().toFloat()
         }
         // ARCoreの奥行き: 粗く、縁がぼけ、2%ほどずれる
@@ -102,7 +102,55 @@ class ScanFusionTest {
         }
         // 位置のずれ 約3mm
         for (c in 12..14) pose[c] += 0.003f * random.nextGaussian().toFloat()
-        return ScanFrame(focal, focal, w / 2f, h / 2f, pose, near, color, reference)
+        return ScanFrame(focal, focal, w / 2f, h / 2f, pose, near, color, reference, 0.5f)
+    }
+
+    /** 生データを書いて読み戻し、合成に必要な値が残っているか確かめる。 */
+    @Test
+    fun recordKeepsDepthAndPose() {
+        val frame = makeFrame(0.3f, 0.5f)
+        File("build/scan").mkdirs()
+        val file = File("build/scan/record.zip")
+        val record = ScanRecord(file, "\"format\":1")
+        val jpeg = ByteArray(1000) { it.toByte() }
+        record.add(frame, jpeg, "\"rotation\":90")
+        record.add(frame, jpeg, "\"rotation\":90")
+        record.finish()
+        val zip = java.util.zip.ZipFile(file)
+        assertTrue(zip.getInputStream(zip.getEntry("001.jpg")).readBytes().contentEquals(jpeg))
+        val near = zip.getInputStream(zip.getEntry("001.near")).readBytes()
+        println("1コマの奥行き ${zip.getEntry("001.near").compressedSize / 1024}KB")
+        var worst = 0f
+        for (y in 0 until ScanFrame.HEIGHT) {
+            var value = 0
+            for (x in 0 until ScanFrame.WIDTH) {
+                val i = y * ScanFrame.WIDTH + x
+                value += (near[i * 2].toInt() and 255) or (near[i * 2 + 1].toInt() shl 8)
+                worst = maxOf(worst, abs(frame.nearLow + value * frame.nearStep * 8 - frame.nearAt(i)))
+            }
+        }
+        assertTrue(worst < frame.nearStep * 9)
+        val meta = zip.getInputStream(zip.getEntry("meta.json")).readBytes().decodeToString()
+        assertTrue(meta.contains("\"name\":\"001\"") && meta.contains(frame.pose[12].toString()))
+        zip.close()
+        file.delete()
+    }
+
+    /** ぶれた画像ほど、鮮明さの値が小さくなるか。 */
+    @Test
+    fun blurLowersSharpness() {
+        val w = 160
+        val h = 120
+        val rgba = ByteArray(w * h * 4) { random.nextInt(256).toByte() }
+        val blurred = ByteArray(rgba.size) { i ->
+            var sum = 0
+            for (n in -2..2) sum += rgba[(i + n * 4).coerceIn(i % 4, rgba.size - 4 + i % 4)].toInt() and 255
+            (sum / 5).toByte()
+        }
+        val before = ScanFrame.measureSharpness(rgba, w, h)
+        val after = ScanFrame.measureSharpness(blurred, w, h)
+        println("鮮明さ $before → $after")
+        assertTrue(after < before * 0.7f)
     }
 
     @Test

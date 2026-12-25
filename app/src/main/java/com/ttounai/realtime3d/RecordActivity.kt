@@ -1,15 +1,19 @@
 package com.ttounai.realtime3d
 
 import android.app.AlertDialog
+import android.content.ContentValues
 import android.content.res.Configuration
 import android.graphics.Color
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.hardware.display.DisplayManager
 import android.opengl.GLSurfaceView
+import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
@@ -20,6 +24,7 @@ import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import com.google.ar.core.ArCoreApk
 import com.google.ar.core.Config
@@ -40,6 +45,8 @@ class RecordActivity : ComponentActivity() {
         /** このファイルを開いて表示するだけのとき */
         const val EXTRA_FILE = "file"
         private const val KEEP_FILES = 10
+        /** 生データは1つ20MB前後あるので、少なめに残す */
+        private const val KEEP_RECORDS = 3
     }
 
     private enum class State { PREPARING, READY, RECORDING, MERGING, VIEWING, FAILED }
@@ -56,6 +63,8 @@ class RecordActivity : ComponentActivity() {
     private lateinit var placeRow: View
     private lateinit var viewRow: View
     private lateinit var againRow: View
+    private lateinit var exportRow: View
+    private lateinit var exportButton: Button
     private lateinit var recordButton: Button
     private lateinit var savedButton: Button
 
@@ -65,6 +74,9 @@ class RecordActivity : ComponentActivity() {
     private var engineOk = false
     private var place = ScanPlace.DESK
     private var recordStart = 0L
+    /** 今見ている結果の生データ。なければ null */
+    private var recordFile: File? = null
+    private var exporting = false
     private var resumed = false
     private var sensorDegrees = 90
     @Volatile private var trackingText = ""
@@ -121,6 +133,8 @@ class RecordActivity : ComponentActivity() {
         // 途中で画面を離れたら、位置がずれるので記録はやめる
         if (state == State.RECORDING) {
             recorder.recording = false
+            worker.execute { recorder.cancelRecord() }
+            recordFile = null
             state = State.READY
             lastErrorText = "画面を離れたため、記録を中止しました。"
             updateScreen()
@@ -134,6 +148,7 @@ class RecordActivity : ComponentActivity() {
         main.removeCallbacksAndMessages(null)
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         recorder.recording = false
+        worker.execute { recorder.cancelRecord() }
         renderer.setSession(null)
         val old = session
         session = null
@@ -235,7 +250,15 @@ class RecordActivity : ComponentActivity() {
     private fun startRecording() {
         lastErrorText = ""
         recordStart = System.currentTimeMillis()
-        recorder.start()
+        val name = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.JAPAN).format(Date()) + "_" + place.name
+        val file = File(scanFolder(), name + ".zip")
+        recordFile = file
+        val version = packageManager.getPackageInfo(packageName, 0).longVersionCode
+        recorder.start(
+            file,
+            "\"format\":1,\"build\":$version,\"device\":\"${android.os.Build.MODEL}\"," +
+                "\"place\":\"${place.name}\",\"npu\":${engine.usingNpu}"
+        )
         state = State.RECORDING
         updateScreen()
     }
@@ -243,6 +266,8 @@ class RecordActivity : ComponentActivity() {
     private fun stopRecording() {
         if (recorder.frameCount < 5) {
             recorder.recording = false
+            worker.execute { recorder.cancelRecord() }
+            recordFile = null
             state = State.READY
             lastErrorText = "記録が${recorder.frameCount}コマしかないため、合成しませんでした。ゆっくり大きく動かしてください。"
             updateScreen()
@@ -258,13 +283,20 @@ class RecordActivity : ComponentActivity() {
             recorder.recording = false
             val frames = ArrayList(recorder.frames)
             recorder.frames.clear()
+            // 合成に失敗しても原因を調べられるように、生データを先に書き終える
+            try {
+                recorder.finishRecord()
+            } catch (e: Exception) {
+                reportError(e)
+            }
+            removeOldFiles()
             try {
                 val start = System.nanoTime()
                 val mesh = ScanFusion(frames, chosen) { text -> main.post { info.text = text } }.run()
                 val seconds = (System.nanoTime() - start) / 1e9
                 val used = frames.count { it.usable }
                 android.util.Log.i("realtime3D", "合成 $used/${frames.size}コマ ${mesh.pointCount}点 ${seconds}秒")
-                val file = File(scanFolder(), fileName(chosen))
+                val file = File(scanFolder(), recordFile!!.name.removeSuffix(".zip") + ".r3d")
                 mesh.save(file)
                 removeOldFiles()
                 val text = "%s  %d/%dコマを使用\n%,d点  合成 %.1f秒".format(
@@ -326,12 +358,10 @@ class RecordActivity : ComponentActivity() {
         return scanFolder().listFiles()!!.filter { it.name.endsWith(".r3d") }.sortedByDescending { it.name }
     }
 
-    private fun fileName(chosen: ScanPlace): String {
-        return SimpleDateFormat("yyyyMMdd_HHmmss", Locale.JAPAN).format(Date()) + "_" + chosen.name + ".r3d"
-    }
-
     private fun removeOldFiles() {
         for (file in savedFiles().drop(KEEP_FILES)) file.delete()
+        val records = scanFolder().listFiles()!!.filter { it.name.endsWith(".zip") }.sortedByDescending { it.name }
+        for (file in records.drop(KEEP_RECORDS)) file.delete()
     }
 
     private fun titleOf(file: File): String {
@@ -352,7 +382,42 @@ class RecordActivity : ComponentActivity() {
             .show()
     }
 
+    /** 生データを、ほかのアプリから選べる「ダウンロード」へ書き出す。外部には送らない。 */
+    private fun exportRecord() {
+        val file = recordFile ?: return
+        if (exporting || !file.exists()) return
+        exporting = true
+        exportButton.text = "書き出しています"
+        worker.execute {
+            var target: Uri? = null
+            val text = try {
+                val values = ContentValues()
+                val name = "realtime3D_" + file.name
+                values.put(MediaStore.Downloads.DISPLAY_NAME, name)
+                values.put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                values.put(MediaStore.Downloads.IS_PENDING, 1)
+                target = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                contentResolver.openOutputStream(target!!)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+                values.clear()
+                values.put(MediaStore.Downloads.IS_PENDING, 0)
+                contentResolver.update(target, values, null, null)
+                "「ダウンロード」に保存しました\n%s (%.1fMB)".format(name, file.length() / 1e6)
+            } catch (e: Exception) {
+                android.util.Log.e("realtime3D", "書き出せない", e)
+                if (target != null) contentResolver.delete(target, null, null)
+                "書き出せませんでした: " + e.message
+            }
+            main.post {
+                exporting = false
+                updateScreen()
+                Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
     private fun openFile(file: File) {
+        recordFile = File(file.path.removeSuffix(".r3d") + ".zip")
         state = State.MERGING
         updateScreen()
         info.text = "開いています"
@@ -395,6 +460,7 @@ class RecordActivity : ComponentActivity() {
             val seconds = (System.currentTimeMillis() - recordStart) / 1000
             val text = "● 記録中 ${seconds}秒  ${recorder.frameCount}/${ArRecorder.MAX_FRAMES}コマ"
             if (!trackingOk) return text + "\n" + trackingText
+            if (recorder.tooFast) return text + "\n少し速いです。ゆっくり動かしてください。"
             if (recorder.frameCount == 0 && seconds >= 3) return text + "\n横にゆっくり動かしてください。"
             return text
         }
@@ -418,6 +484,12 @@ class RecordActivity : ComponentActivity() {
         placeRow.visibility = if (state == State.PREPARING || state == State.READY) View.VISIBLE else View.GONE
         viewRow.visibility = if (state == State.VIEWING) View.VISIBLE else View.GONE
         againRow.visibility = if (state == State.VIEWING || state == State.FAILED) View.VISIBLE else View.GONE
+        val current = recordFile
+        val exportable = current != null && current.exists() && (state == State.VIEWING || state == State.READY)
+        exportRow.visibility = if (exportable) View.VISIBLE else View.GONE
+        if (exportable && !exporting) {
+            exportButton.text = "記録データを書き出す (%.0fMB)".format(current!!.length() / 1e6)
+        }
         recordButton.text = if (state == State.RECORDING) "■ 停止して合成" else "● 記録開始"
         recordButton.background = roundedShape(if (state == State.RECORDING) 0xFFB3261E.toInt() else 0xFF1769AA.toInt())
         savedButton.visibility =
@@ -499,6 +571,10 @@ class RecordActivity : ComponentActivity() {
         panel.addView(captureRow)
         panel.addView(viewRow)
         panel.addView(againRow)
+        exportButton = panelButton("記録データを書き出す")
+        exportButton.setOnClickListener { exportRecord() }
+        exportRow = buttonRow(exportButton)
+        panel.addView(exportRow)
         panel.setOnApplyWindowInsetsListener { view, insets ->
             val bars = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
             view.setPadding(dp(6) + bars.left, dp(6), dp(6) + bars.right, dp(10) + bars.bottom)
